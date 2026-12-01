@@ -26,6 +26,7 @@ macos.sh               # System customizations (called by install.sh and update.
 iterm2/
   jstroop.json         # iTerm2 profile (symlinked to ~/Library/.../DynamicProfiles/)
 agents/                # Claude Code subagents (each .md symlinked into ~/.claude/agents/)
+  javascript-expert-engineer.md
   python-expert-engineer.md
 export.sh              # Export sensitive keys and secrets to an encrypted bundle
 import.sh              # Import an encrypted bundle from export.sh
