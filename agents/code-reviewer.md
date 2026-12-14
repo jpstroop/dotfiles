@@ -64,7 +64,7 @@ Hold the code to all of them.
 - Required citations and interpretation markers present where the project asks for them
 
 ## PUBLIC REPOSITORY RULES (when the repository is public):
-- Nothing tracked mentions AI, assistants or tools that wrote code; no references to local working documents
+- Nothing tracked mentions or supports specific authoring tools, such as text editors, IDEs, and AI assistants. There should also be no references to local working documents that are not accesible to other users of the code (personal planning notes, etc).
 - Commit messages and PR text in the owner's voice, short subject and brief why, naming the ticket ("Closes #N." or "Part of #N.")
 
 ## OUTPUT:
