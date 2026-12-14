@@ -1,16 +1,26 @@
 #!/bin/zsh
 # usage: merge_pr.sh <github-repo> <pr-number> <local-dir>
 export PATH="$HOME/.asdf/shims:/opt/homebrew/bin:$PATH"
-repo=$1; n=$2; dir=$3
-for i in $(seq 1 30); do gh pr checks $n -R jpstroop/$repo 2>/dev/null | grep -qE 'pass|fail|pending' && break; sleep 10; done
+repo=$1
+n=$2
+dir=$3
+for i in $(seq 1 30); do
+  gh pr checks $n -R jpstroop/$repo 2>/dev/null | grep -qE 'pass|fail|pending' && break
+  sleep 10
+done
 gh pr checks $n -R jpstroop/$repo --watch --fail-fast >/dev/null 2>&1
-gh pr checks $n -R jpstroop/$repo 2>/dev/null | awk '{print $2}' | grep -qvE '^pass$|^skipping$' && { echo "CI FAILED on $repo#$n"; gh pr checks $n -R jpstroop/$repo; exit 1; }
+gh pr checks $n -R jpstroop/$repo 2>/dev/null | awk '{print $2}' | grep -qvE '^pass$|^skipping$' && {
+  echo "CI FAILED on $repo#$n"
+  gh pr checks $n -R jpstroop/$repo; exit 1
+}
 commits=$(gh pr view $n -R jpstroop/$repo --json commits --jq '.commits[]|"- \(.oid[0:7]) \(.messageHeadline)"')
 issues=$(gh pr view $n -R jpstroop/$repo --json body --jq .body | grep -oE '^Closes #[0-9]+' | grep -oE '[0-9]+')
 branch=$(gh pr view $n -R jpstroop/$repo --json headRefName -q .headRefName)
 gh pr merge $n -R jpstroop/$repo --squash --delete-branch >/dev/null 2>&1
 state=$(gh pr view $n -R jpstroop/$repo --json state,mergeCommit --jq '.state+" "+.mergeCommit.oid[0:7]')
-[[ $state == MERGED* ]] || { echo "MERGE FAILED $repo#$n: $state"; exit 1; }
+[[ $state == MERGED* ]] || {
+  echo "MERGE FAILED $repo#$n: $state"; exit 1
+}
 sha=${state#* }
 for i in ${(f)issues}; do
   gh issue comment $i -R jpstroop/$repo --body "Done in #$n, squash-merged to main as $sha, not yet released. Branch commits:
