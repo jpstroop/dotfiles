@@ -27,8 +27,8 @@ iterm2/
   jstroop.json         # iTerm2 profile (symlinked to ~/Library/.../DynamicProfiles/)
 agents/                # Claude Code subagents (each file symlinked into ~/.claude/agents/, writable)
   code-reviewer.md
-  javascript-expert-engineer.md
-  python-expert-engineer.md
+  javascript-engineer.md
+  python-engineer.md
 workflows/             # Claude Code user workflows (each file symlinked into ~/.claude/workflows/, writable)
   ticket-loop.js       # Engineer writes, code-reviewer approves, one PR per ticket
   merge_pr.sh          # Helper the lead runs after approval: zsh merge_pr.sh <repo> <pr> <dir>
@@ -128,7 +128,7 @@ After pulling new commits, run [`update.sh`](update.sh) to sync everything:
 
 - `brew bundle` — installs any packages added to the Brewfile
 - SSH public key symlinks — picks up any new `.pub` files added to the repo
-- Claude Code agent and workflow symlinks — links any new file in `agents/` or `workflows/` into `~/.claude/agents/` or `~/.claude/workflows/`. These stay writable, so edits made through the links land in the repo
+- Claude Code agent and workflow symlinks — links any new file in `agents/` or `workflows/` into `~/.claude/agents/` or `~/.claude/workflows/`, and removes links left behind when a file there is renamed or deleted. These stay writable, so edits made through the links land in the repo
 - `asdf install` — installs any tool versions added to `~/.tool-versions` (always run from `$HOME`, so a project-local `.tool-versions` in the current directory is never used)
 
 ```sh

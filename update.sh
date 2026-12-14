@@ -8,9 +8,16 @@ ok()   { printf ' \033[32m ✓ \033[0m %s\n' "$1"; }
 warn() { printf ' \033[33m!!!\033[0m %s\n' "$1"; }
 
 # Symlink every file in $DOTFILES_DIR/<kind>/ into ~/.claude/<kind>/, backing up regular files
+# and removing links into $DOTFILES_DIR/<kind>/ whose file was renamed or deleted
 link_claude_files() {
     local kind=$1 src target
     mkdir -p "$HOME/.claude/$kind"
+    for target in "$HOME/.claude/$kind"/*(N@); do
+        if [[ ! -e "$target" && "$(readlink "$target")" == "$DOTFILES_DIR/$kind/"* ]]; then
+            rm "$target"
+            warn "Removed stale link $kind/$(basename "$target")"
+        fi
+    done
     for src in "$DOTFILES_DIR/$kind"/*(N.); do
         target="$HOME/.claude/$kind/$(basename "$src")"
         if [[ -f "$target" && ! -L "$target" ]]; then

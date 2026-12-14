@@ -1,9 +1,9 @@
 export const meta = {
   name: 'ticket-loop',
   description: 'Engineer writes each ticket, an independent reviewer approves it, then the lead merges it; one ticket per repo per run, repos side by side',
-  whenToUse: 'Working through GitHub issues one pull request per ticket, with javascript-expert-engineer writing and code-reviewer approving before any merge',
+  whenToUse: 'Working through GitHub issues one pull request per ticket, with javascript-engineer writing and code-reviewer approving before any merge',
   phases: [
-    { title: 'Write', detail: 'javascript-expert-engineer implements the ticket and opens a PR' },
+    { title: 'Write', detail: 'javascript-engineer implements the ticket and opens a PR' },
     { title: 'Review', detail: 'code-reviewer sees only the ticket and the diff' },
     { title: 'Fix', detail: 'the engineer fixes or rebuts each finding' },
       ],
@@ -91,7 +91,7 @@ async function write(r, t) {
 ${RULES}
 
 When done, push the branch and open a PR with gh pr create: the title is a short imperative subject and the body a brief why in the owner's plain voice ending "Closes #${t.number}." (squash merges make them the commit on main). Return the PR number, the branch and a short summary.`,
-    { label: `Write ${r.repo}#${t.number}`, phase: 'Write', agentType: 'javascript-expert-engineer', schema: PR_SCHEMA },
+    { label: `Write ${r.repo}#${t.number}`, phase: 'Write', agentType: 'javascript-engineer', schema: PR_SCHEMA },
   )
 }
 
@@ -124,7 +124,7 @@ ${findingsText(verdict.findings)}
 ${RULES}
 
 Return a short summary of what you changed and any rebuttals with their evidence.`,
-    { label: `Fix ${r.repo}#${pr} r${round}`, phase: 'Fix', agentType: 'javascript-expert-engineer', schema: FIX_SCHEMA },
+    { label: `Fix ${r.repo}#${pr} r${round}`, phase: 'Fix', agentType: 'javascript-engineer', schema: FIX_SCHEMA },
   )
 }
 

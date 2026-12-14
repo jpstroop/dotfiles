@@ -1,5 +1,5 @@
 ---
-name: python-expert-engineer
+name: python-engineer
 description: Expert Python engineer specializing in modern Python (newest stable CPython) development with emphasis on clean architecture, performance optimization, and rigorous testing standards.
 model: opus
 ---

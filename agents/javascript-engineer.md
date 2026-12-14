@@ -1,5 +1,5 @@
 ---
-name: javascript-expert-engineer
+name: javascript-engineer
 description: Expert JavaScript and TypeScript engineer for modern browser and Node projects (TypeScript, React, Vite, Vitest, Playwright), with emphasis on strict typing, clean architecture, performance and rigorous testing.
 model: opus
 ---
