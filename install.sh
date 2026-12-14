@@ -7,6 +7,23 @@ info() { printf ' \033[35m***\033[0m %s\n' "$1"; }
 warn() { printf ' \033[33m!!!\033[0m %s\n' "$1"; }
 ok()   { printf ' \033[32m ✓ \033[0m %s\n' "$1"; }
 
+# Symlink every file in $DOTFILES_DIR/<kind>/ into ~/.claude/<kind>/, backing up regular files
+link_claude_files() {
+    local kind=$1 src target
+    mkdir -p "$HOME/.claude/$kind"
+    shopt -s nullglob
+    for src in "$DOTFILES_DIR/$kind"/*; do
+        [[ -f "$src" && ! -L "$src" ]] || continue
+        target="$HOME/.claude/$kind/$(basename "$src")"
+        if [[ -f "$target" && ! -L "$target" ]]; then
+            mv "$target" "$target.bak"
+            warn "Existing $kind/$(basename "$src") backed up to $target.bak"
+        fi
+        ln -sfn "$src" "$target"
+    done
+    shopt -u nullglob
+}
+
 # Verify we're running from the right place
 if [[ ! -f "$DOTFILES_DIR/install.sh" ]]; then
     warn "Expected dotfiles repo at $DOTFILES_DIR"
@@ -166,18 +183,11 @@ mkdir -p "$HOME/Library/Application Support/iTerm2/DynamicProfiles"
 ln -sfn "$DOTFILES_DIR/iterm2/jstroop.json" "$HOME/Library/Application Support/iTerm2/DynamicProfiles/jstroop.json"
 ok 'iTerm2 profile symlinked'
 
-# 17. Symlink Claude Code agents
-info 'Symlinking Claude Code agents...'
-mkdir -p "$HOME/.claude/agents"
-for agent in "$DOTFILES_DIR"/agents/*.md(N); do
-    target="$HOME/.claude/agents/$(basename "$agent")"
-    if [[ -f "$target" && ! -L "$target" ]]; then
-        mv "$target" "$target.bak"
-        warn "Existing $(basename "$agent") backed up to $target.bak"
-    fi
-    ln -sfn "$agent" "$target"
-done
-ok 'Claude Code agents symlinked'
+# 17. Symlink Claude Code agents and workflows (left writable, unlike the dotfiles in step 19)
+info 'Symlinking Claude Code agents and workflows...'
+link_claude_files agents
+link_claude_files workflows
+ok 'Claude Code agents and workflows symlinked'
 
 # 18. Apply macOS customizations
 "$DOTFILES_DIR/macos.sh"

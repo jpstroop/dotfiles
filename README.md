@@ -25,9 +25,13 @@ update.sh              # Sync packages/tool versions after pulling new dotfile c
 macos.sh               # System customizations (called by install.sh and update.sh)
 iterm2/
   jstroop.json         # iTerm2 profile (symlinked to ~/Library/.../DynamicProfiles/)
-agents/                # Claude Code subagents (each .md symlinked into ~/.claude/agents/)
+agents/                # Claude Code subagents (each file symlinked into ~/.claude/agents/, writable)
+  code-reviewer.md
   javascript-expert-engineer.md
   python-expert-engineer.md
+workflows/             # Claude Code user workflows (each file symlinked into ~/.claude/workflows/, writable)
+  ticket-loop.js       # Engineer writes, code-reviewer approves, one PR per ticket
+  merge_pr.sh          # Helper the lead runs after approval: zsh merge_pr.sh <repo> <pr> <dir>
 export.sh              # Export sensitive keys and secrets to an encrypted bundle
 import.sh              # Import an encrypted bundle from export.sh
 ```
@@ -71,8 +75,9 @@ import.sh              # Import an encrypted bundle from export.sh
 6. Symlink `.gitignore_global`, `.gitconfig`, and `.ssh/config`
 7. Symlink `.ssh/config.d/github` and public keys
 8. Symlink iTerm2 Dynamic Profile to `~/Library/Application Support/iTerm2/DynamicProfiles/`
-9. Apply macOS customizations via [`macos.sh`](macos.sh)
-10. Make deployed dotfiles read-only to prevent accidental edits
+9. Symlink Claude Code agents and workflows into `~/.claude/agents/` and `~/.claude/workflows/` (left writable)
+10. Apply macOS customizations via [`macos.sh`](macos.sh)
+11. Make deployed dotfiles read-only to prevent accidental edits (except the Claude Code agents and workflows, which stay writable so edits through `~/.claude/...` land in `~/dotfiles`)
 
 ## What's customized
 
@@ -123,7 +128,7 @@ After pulling new commits, run [`update.sh`](update.sh) to sync everything:
 
 - `brew bundle` — installs any packages added to the Brewfile
 - SSH public key symlinks — picks up any new `.pub` files added to the repo
-- Claude Code agent symlinks — links any new `agents/*.md` into `~/.claude/agents/`
+- Claude Code agent and workflow symlinks — links any new file in `agents/` or `workflows/` into `~/.claude/agents/` or `~/.claude/workflows/`. These stay writable, so edits made through the links land in the repo
 - `asdf install` — installs any tool versions added to `~/.tool-versions` (always run from `$HOME`, so a project-local `.tool-versions` in the current directory is never used)
 
 ```sh
@@ -194,7 +199,9 @@ Run [`install.sh`](install.sh) afterwards if it's a fresh machine.
 The deployed copy lives at `~/dotfiles`. Make changes in a separate working
 copy (e.g. `~/workspace/dotfiles`), then push to GitHub and pull into the
 deployed copy. The install script makes deployed files read-only, so accidental
-edits are less likely.
+edits are less likely. The exception is `agents/` and `workflows/`: they stay
+writable, so edits made through `~/.claude/agents/` or `~/.claude/workflows/`
+land in `~/dotfiles`; commit those from there.
 
 ## Adding new scripts
 
