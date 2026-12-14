@@ -63,13 +63,17 @@ plugins=(git)
 source $ZSH/oh-my-zsh.sh
 
 # Source modular configs (personal customizations, loaded after OMZ)
-source "${0:A:h}/.zsh/prompt.zsh"
-source "${0:A:h}/.zsh/environment.zsh"
-source "${0:A:h}/.zsh/gnu-utils.zsh"
-source "${0:A:h}/.zsh/asdf.zsh"
-source "${0:A:h}/.zsh/aliases.zsh"
-source "${0:A:h}/.zsh/brew-check.zsh"
-source "${0:A:h}/.zsh/asdf-check.zsh"
+# ${(%):-%x} is this file's own path ($0 is the shell's argv0 in startup files);
+# :A follows the ~/.zshrc symlink, so this is the deployed repo's .zsh/
+_zsh_dir="${${(%):-%x}:A:h}/.zsh"
+source "$_zsh_dir/prompt.zsh"
+source "$_zsh_dir/environment.zsh"
+source "$_zsh_dir/gnu-utils.zsh"
+source "$_zsh_dir/asdf.zsh"
+source "$_zsh_dir/aliases.zsh"
+source "$_zsh_dir/brew-check.zsh"
+source "$_zsh_dir/asdf-check.zsh"
+unset _zsh_dir
 
 # Private environment variables — never version controlled
 [[ -f ~/.secrets ]] && source ~/.secrets

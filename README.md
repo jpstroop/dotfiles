@@ -205,14 +205,17 @@ land in `~/dotfiles`; commit those from there.
 
 ## Adding new scripts
 
-Create a new `.zsh` file in the `.zsh/` directory and add a source line to `.zshrc`:
+Create a new `.zsh` file in the `.zsh/` directory and add a source line to `.zshrc`,
+among the existing ones (before `unset _zsh_dir`):
 
 ```zsh
-source "${0:A:h}/.zsh/my-new-config.zsh"
+source "$_zsh_dir/my-new-config.zsh"
 ```
 
-The `${0:A:h}` pattern resolves symlinks, so source paths work whether
-`.zshrc` is accessed directly or via the `~/.zshrc` symlink.
+`_zsh_dir` is built from `${(%):-%x}`, the path of the file being read. Don't use
+`$0` for this: in zsh startup files `$0` is the shell's own name (`zsh`, `-zsh` or
+`/bin/zsh`), not the file's path. `:A` follows the `~/.zshrc` symlink into the repo,
+so the path works however the shell was started and from any directory.
 
 ## SSH config / Key generation notes
 
