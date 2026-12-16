@@ -11,13 +11,43 @@ export const meta = {
 }
 
 // args: {
-//   repos: [{ repo: 'dovetail_designer', dir: '/abs/path', tickets: [{ number: 25, pr?: 43, branch?: 'name', docsOnly?: true, notes?: '...',
-//     history?: [...], decisions?: '...' }] }],   // to go on with a PR left open: its result's history, and the owner's rulings
+//   repos: [{ repo: 'dovetail_designer', dir: '/abs/path', tickets: [{ number: 25, docsOnly?: true, notes?: '...', decisions?: '...',
+//     part?: true,    // one of a series of pull requests on the ticket, and not the last: it ends "Part of #N."; notes say which part
+//     pr?: 43, branch?: 'name', history?: [...] }] }],   // to go on with a PR left open: all three from its last result
 //   maxRounds?: 3,
-//   mergeScript: '/abs/path/merge_pr.sh',   // zsh merge_pr.sh <repo> <pr> <dir>
-//   logPath: '/abs/path/review-log.md',
 //   scratch: '/abs/scratch/dir',
 // }
+// Returns one result per repo: { repo, dir, ticket, pr, branch, approved, failed, split, questions, history, logEntry }.
+// failed says what stopped the run, or is null; split holds the pull requests the engineer proposes instead of one, if any.
+
+function checkArgs(a) {
+  const problems = []
+  const repos = Array.isArray(a?.repos) ? a.repos : []
+  if (!repos.length) problems.push('repos is missing or empty')
+  if (!a?.scratch) problems.push('scratch is missing')
+  if (a?.maxRounds != null && !(Number.isInteger(a.maxRounds) && a.maxRounds > 0))
+    problems.push('maxRounds must be a whole number above 0')
+  const seen = new Set()
+  for (const r of repos) {
+    const name = r?.repo
+    if (!name || !r.dir) {
+      problems.push('each of repos needs repo and dir')
+      continue
+    }
+    if (seen.has(name.toLowerCase())) problems.push(`${name} is listed twice; give it once with all its tickets`)
+    seen.add(name.toLowerCase())
+    if (!Array.isArray(r.tickets) || !r.tickets.length) problems.push(`${name} has no tickets`)
+    else
+      for (const t of r.tickets) {
+        if (!Number.isInteger(t?.number)) problems.push(`${name} has a ticket without a number`)
+        else if (t.pr && !t.branch) problems.push(`${name}#${t.number} has a pr without its branch`)
+        else if (!t.pr && (t.branch || t.history?.length)) problems.push(`${name}#${t.number} has a branch or history without its pr`)
+      }
+  }
+  if (problems.length) throw new Error(`Bad arguments: ${problems.join('; ')}`)
+}
+
+checkArgs(args)
 
 const MAX_ROUNDS = args.maxRounds ?? 3
 const OWNER = 'jpstroop'
@@ -41,12 +71,21 @@ const QUESTIONS = {
 const PR_SCHEMA = {
   type: 'object',
   properties: {
-    pr: { type: 'number' },
-    branch: { type: 'string' },
+    pr: { type: 'number', description: 'The pull request opened; leave out only when proposing a split' },
+    branch: { type: 'string', description: 'Its branch; always given with pr' },
     summary: { type: 'string' },
     docs: DOCS_NEEDED,
+    split: {
+      type: 'array',
+      description: 'The pull requests or tickets proposed instead of one pull request, in order; empty when one was opened',
+      items: {
+        type: 'object',
+        properties: { title: { type: 'string' }, scope: { type: 'string' } },
+        required: ['title', 'scope'],
+      },
+    },
   },
-  required: ['pr', 'branch', 'summary', 'docs'],
+  required: ['summary', 'docs', 'split'],
 }
 
 const DOCS_PR_SCHEMA = {
@@ -104,12 +143,12 @@ const DOCS_SCHEMA = {
   required: ['summary', 'rebuttals', 'questions'],
 }
 
-const RULES = `Process (strict):
+const rules = (t) => `Process (strict):
 - Read the ticket and its comments with gh. A comment from the lint work may list exemptions in eslint.config.js that this ticket should remove; remove them.
 - Unless the ticket says otherwise, the change preserves behavior: what users see, outputs, drawings, print, names and codes, and the saved document format must not change. Where the ticket proposes something that would change those or the words the tool uses, leave that part out and say so.
 - Before coding, list how the change could go wrong and make sure a test covers each; write those tests first where coverage doesn't already pin the behavior. Validate values from files, storage or URLs where they enter, and order writes so a failure at any step leaves things consistent.
 - Run npm run gates on its own and check it passed before each commit; never chain a commit after a piped gate run.
-- Small logical commits staged by explicit path; each body names the ticket ("Part of #N."), the last "Closes #N.". No mentions of AI, Claude, agents, sessions or local docs anywhere; no Co-Authored-By or "Generated with" lines; comments TSDoc only (plus Whelan citations and INTERPRETATION markers where the project uses them).
+- Small logical commits staged by explicit path; ${t.part ? `each body names the ticket ("Part of #${t.number}."), never "Closes"` : `each body names the ticket ("Part of #${t.number}."), the last "Closes #${t.number}."`}. No mentions of AI, Claude, agents, sessions or local docs anywhere; no Co-Authored-By or "Generated with" lines; comments TSDoc only (plus Whelan citations and INTERPRETATION markers where the project uses them).
 - If package.json has an e2e script, run npm run build and npx playwright test --project=chrome --project=firefox before finishing.
 - Never force-push, rewrite history, bump the version or merge. Never touch untracked designs/ or renders/ folders, and don't edit .claude/.
 - Leave the prose of the README, guides and in-app Help to the documentation writer, who works on the branch after you. Return each one the change makes wrong or incomplete in docs, with the facts that changed (names, defaults, behavior), and none for a change no reader would notice. TSDoc, --help text, labels and messages are yours, as is any local spec.
@@ -133,39 +172,62 @@ function decided(t) {
   return t.decisions ? `\n\nThe owner has ruled on this; follow it and don't reopen it:\n${t.decisions}` : ''
 }
 
-async function write(r, t) {
-  return agent(
-    `Implement GitHub issue ${OWNER}/${r.repo}#${t.number} in ${r.dir}. Start from an up-to-date main on a new branch (git switch main && git pull --ff-only && git switch -c <short-name>). ${t.notes ?? ''}
-
-${RULES}
-
-When done, push the branch and open a PR with gh pr create: the title is a short imperative subject and the body a brief why in the owner's plain voice ending "Closes #${t.number}." (squash merges make them the commit on main). Return the PR number, the branch and a short summary.`,
-    { label: `Write ${r.repo}#${t.number}`, phase: 'Write', agentType: 'javascript-engineer', schema: PR_SCHEMA },
-  )
-}
-
 function docsText(docs) {
   return docs.map((d) => `- ${d.file}: ${d.facts}`).join('\n')
 }
 
-async function writeDocs(r, t) {
-  return agent(
-    `Write the documentation GitHub issue ${OWNER}/${r.repo}#${t.number} asks for, in ${r.dir}. Start from an up-to-date main on a new branch (git switch main && git pull --ff-only && git switch -c <short-name>). ${t.notes ?? ''}
+async function ask(who, prompt, opts) {
+  const answer = await agent(prompt, opts)
+  if (!answer) throw new Error(`${who} died without an answer`)
+  return answer
+}
 
-${DOCS_RULES}
+function start(t) {
+  const series = t.part
+    ? ' This pull request is one of a series on the ticket and not the last: do only its part, leave the ticket open, and say in the body which part it is. It must ship on its own.'
+    : ''
+  return `Start from an up-to-date main on a new branch (git switch main && git pull --ff-only && git switch -c <short-name>).${series} ${t.notes ?? ''}`
+}
 
-When done, push the branch and open a PR with gh pr create: the title is a short imperative subject and the body a brief why in the owner's plain voice ending "Closes #${t.number}." (squash merges make them the commit on main). Return the PR number, the branch, a short summary and any questions.`,
+function opening(t) {
+  const last = t.part ? `Part of #${t.number}.` : `Closes #${t.number}.`
+  return `When done, push the branch and open a PR with gh pr create: the title is a short imperative subject and the body a brief why in the owner's plain voice ending "${last}" (squash merges make them the commit on main).`
+}
+
+function write({ r, t }) {
+  return ask(
+    'the engineer',
+    `Implement GitHub issue ${OWNER}/${r.repo}#${t.number} in ${r.dir}. ${start(t)}
+
+Estimate the change before starting. If it would pass about 600 changed lines of source, not counting tests, fixtures and docs, and can be divided, change nothing and open no pull request: return the proposed split, each piece able to ship on its own, and say in the summary whether the pieces are a series of pull requests on this ticket or separate tickets. If it can't be divided, go ahead and say why in the pull request.
+
+${rules(t)}${decided(t)}
+
+${opening(t)} Return the PR number with its branch, and a short summary.`,
+    { label: `Write ${r.repo}#${t.number}`, phase: 'Write', agentType: 'javascript-engineer', schema: PR_SCHEMA },
+  )
+}
+
+function writeDocs({ r, t }) {
+  return ask(
+    'the documentation writer',
+    `Write the documentation GitHub issue ${OWNER}/${r.repo}#${t.number} asks for, in ${r.dir}. ${start(t)}
+
+${DOCS_RULES}${decided(t)}
+
+${opening(t)} Return the PR number, the branch, a short summary and any questions.`,
     { label: `Document ${r.repo}#${t.number}`, phase: 'Document', agentType: 'documentation-writer', schema: DOCS_PR_SCHEMA },
   )
 }
 
-async function updateDocs(r, t, pr, branch, docs, findings, phase, label) {
+function updateDocs({ r, t, pr, branch }, round, docs, findings) {
   const asked = [
     docs.length && `The engineer says the change affects these documents; confirm each, and look for others:\n${docsText(docs)}`,
     findings.length &&
       `The independent reviewer has these findings on the documentation. Fix each, or rebut it with concrete evidence. Accuracy is the reviewer's call; tone and style are yours:\n${findingsText(findings)}`,
   ].filter(Boolean)
-  return agent(
+  return ask(
+    'the documentation writer',
     `Update the documentation for ${OWNER}/${r.repo}#${pr} (ticket #${t.number}). In ${r.dir}, check out branch ${branch} (git switch ${branch} && git pull --ff-only). Keep to what this change makes wrong or incomplete.
 
 ${asked.join('\n\n')}
@@ -173,13 +235,19 @@ ${asked.join('\n\n')}
 ${DOCS_RULES}${decided(t)}
 
 Push with a normal push when done. If nothing needs changing, commit nothing and say why. Return a short summary, any rebuttals with their evidence, and any questions.`,
-    { label, phase, agentType: 'documentation-writer', schema: DOCS_SCHEMA },
+    {
+      label: round ? `Fix docs ${r.repo}#${pr} r${round}` : `Document ${r.repo}#${pr}`,
+      phase: round ? 'Fix' : 'Document',
+      agentType: 'documentation-writer',
+      schema: DOCS_SCHEMA,
+    },
   )
 }
 
-async function review(r, t, pr, round, history) {
-  const prior = history.length
-    ? `\n\nThis is round ${round}. Earlier rounds requested these changes, and the authors answered as follows; check each one, then review the whole diff fresh:\n${history
+function review({ r, t, pr, history }, round) {
+  const reviewed = history.filter((h) => h.findings.length)
+  const prior = reviewed.length
+    ? `\n\nThis is round ${round}. Earlier rounds requested these changes, and the authors answered as follows; check each one, then review the whole diff fresh:\n${reviewed
         .map(
           (h) =>
             `Round ${h.round} findings:\n${findingsText(h.findings)}${
@@ -190,32 +258,38 @@ async function review(r, t, pr, round, history) {
         )
         .join('\n\n')}`
     : ''
-  return agent(
-    `Review pull request ${OWNER}/${r.repo}#${pr} against its ticket, ${OWNER}/${r.repo}#${t.number} (gh issue view ${t.number} --repo ${OWNER}/${r.repo}; gh pr diff ${pr} --repo ${OWNER}/${r.repo}). The repository is ${r.dir}; its local CLAUDE.md holds the project rules. Don't modify that checkout; to run anything, clone under ${args.scratch}/${r.repo}-${pr}-r${round}/ and check out the PR there, and delete the clone when done. Unless the ticket says otherwise, nothing users see may change. Return APPROVE or CHANGES_REQUESTED with verified findings; nits alone don't block approval. Mark each finding's area: docs for the README, guides and in-app help text, code for everything else. On docs, inaccurate, missing or rule-breaking text can block; the documentation writer decides tone and style, so those are nits at most.${decided(t)}${prior}`,
+  const series = t.part
+    ? ` This pull request is one of a series on the ticket and not the last, so it ends "Part of #${t.number}." and its body says which part it does. Work left for a later pull request isn't a finding; anything that can't ship on its own is.`
+    : ''
+  return ask(
+    'the reviewer',
+    `Review pull request ${OWNER}/${r.repo}#${pr} against its ticket, ${OWNER}/${r.repo}#${t.number} (gh issue view ${t.number} --repo ${OWNER}/${r.repo}; gh pr diff ${pr} --repo ${OWNER}/${r.repo}).${series} The repository is ${r.dir}; its local CLAUDE.md holds the project rules. Don't modify that checkout; to run anything, clone under ${args.scratch}/${r.repo}-${pr}-r${round}/ and check out the PR there, and delete the clone when done. Unless the ticket says otherwise, nothing users see may change. Return APPROVE or CHANGES_REQUESTED with verified findings. Nits alone don't block approval; never approve with a blocking or should-fix finding open, and never request changes without a finding. Mark each finding's area: docs for the README, guides and in-app help text, code for everything else. On docs, inaccurate, missing or rule-breaking text can block; the documentation writer decides tone and style, so those are nits at most.${decided(t)}${prior}`,
     { label: `Review ${r.repo}#${pr} r${round}`, phase: 'Review', agentType: 'code-reviewer', schema: VERDICT_SCHEMA },
   )
 }
 
-async function fix(r, t, pr, branch, round, findings) {
-  return agent(
+function fix({ r, t, pr, branch }, round, findings) {
+  return ask(
+    'the engineer',
     `The independent reviewer returned CHANGES REQUESTED on ${OWNER}/${r.repo}#${pr} (ticket #${t.number}), round ${round}. In ${r.dir}, check out branch ${branch} (git switch ${branch} && git pull --ff-only), then fix each finding as new commits, or rebut it with concrete evidence (a command and its output, a test, a citation). Push with a normal push when done.
 
 Findings:
 ${findingsText(findings)}
 
-${RULES}${decided(t)}
+${rules(t)}${decided(t)}
 
 Return a short summary of what you changed, any rebuttals with their evidence, and any documents these fixes affect.`,
     { label: `Fix ${r.repo}#${pr} r${round}`, phase: 'Fix', agentType: 'javascript-engineer', schema: FIX_SCHEMA },
   )
 }
 
-function logEntry(r, t, pr, rounds, outcome) {
-  const lines = [`\n## ${r.repo}#${pr} (ticket #${t.number})\n`]
+function logEntry({ r, t, pr, rounds, split, questions }, outcome) {
+  const lines = [pr ? `\n## ${r.repo}#${pr} (ticket #${t.number})\n` : `\n## ${r.repo}, ticket #${t.number} (no pull request)\n`]
   for (const x of rounds) {
+    if (x.note) lines.push(`${x.note}\n`)
     if (x.engineer) lines.push(`**Engineer, round ${x.round}:** ${x.engineer}\n`)
     if (x.writer) lines.push(`**Documentation writer, round ${x.round}:** ${x.writer}\n`)
-    if (x.rebuttals && x.rebuttals.length)
+    if (x.rebuttals.length)
       lines.push(`**Rebuttals:** ${x.rebuttals.map((y) => `${y.finding}: ${y.evidence}`).join('; ')}\n`)
     if (x.verdict) {
       lines.push(`**Reviewer, round ${x.round}: ${x.verdict.verdict.replace('_', ' ')}.** ${x.verdict.summary}`)
@@ -223,108 +297,113 @@ function logEntry(r, t, pr, rounds, outcome) {
       lines.push('')
     }
   }
+  if (split.length) lines.push(`**Proposed split:**\n${split.map((s, i) => `${i + 1}. ${s.title}: ${s.scope}`).join('\n')}\n`)
   lines.push(`**${outcome}**\n`)
+  if (questions.length) lines.push(`**Questions for Jon:**\n${questions.map((q) => `- ${q}`).join('\n')}\n`)
   return lines.join('\n')
 }
 
-function finish(r, t, pr, branch, rounds, approved, questions, history) {
-  const outcome = approved
-    ? 'Approved; merged by the lead after green CI.'
-    : `Not approved after ${history.length} rounds; left open for Jon.`
-  const entry = logEntry(r, t, pr, rounds, outcome)
-  const asked = questions.length ? `\n**Questions for Jon:**\n${questions.map((q) => `- ${q}`).join('\n')}\n` : ''
-  return { repo: r.repo, dir: r.dir, ticket: t.number, pr, branch, approved, questions, history, logEntry: entry + asked }
+function finish(run, { approved = false, failed = null, outcome }) {
+  const { r, t, pr, branch, split, questions, history } = run
+  log(`${r.repo}#${t.number}: ${outcome}`)
+  return { repo: r.repo, dir: r.dir, ticket: t.number, pr, branch, approved, failed, split, questions, history, logEntry: logEntry(run, outcome) }
 }
 
-function failed(t, pr, output) {
-  return { ticket: t.number, pr, approved: false, output }
+// Answers what is still open in the last history entry, recording each answer there as it arrives.
+// fixed and documented mark the findings answered; docs holds the documents still to update.
+async function answer(run, next) {
+  const { history, questions } = run
+  const { round, findings, fixed, documented } = history[history.length - 1]
+  const record = (rebuttals, marks) => {
+    const last = history[history.length - 1]
+    next.rebuttals.push(...rebuttals)
+    history[history.length - 1] = { ...last, ...marks, rebuttals: [...last.rebuttals, ...rebuttals] }
+  }
+  const onCode = fixed ? [] : findings.filter((f) => f.area !== 'docs')
+  if (onCode.length) {
+    const f = await fix(run, round, onCode)
+    next.engineer = f.summary
+    record(f.rebuttals, { fixed: true, docs: f.docs })
+  }
+  const onDocs = documented ? [] : findings.filter((f) => f.area === 'docs')
+  const docs = history[history.length - 1].docs ?? []
+  if (onDocs.length || docs.length) {
+    const d = await updateDocs(run, round, docs, onDocs)
+    next.writer = d.summary
+    questions.push(...d.questions)
+    record(d.rebuttals, { documented: true, docs: [] })
+  }
+}
+
+// Opens the pull request. Documents to update go in history as round 0, so a later run can pick them up.
+async function open(run) {
+  const { t, rounds, questions, history } = run
+  const first = { round: 1, rebuttals: [] }
+  rounds.push(first)
+  const w = await (t.docsOnly ? writeDocs(run) : write(run))
+  first[t.docsOnly ? 'writer' : 'engineer'] = w.summary
+  run.pr = w.pr || null
+  run.branch = w.branch || null
+  run.split = w.split ?? []
+  questions.push(...(w.questions ?? []))
+  if (!run.pr && run.split.length) return
+  if (w.docs?.length) history.push({ round: 0, findings: [], rebuttals: [], docs: w.docs })
+  if (!run.pr) throw new Error(`${t.docsOnly ? 'the documentation writer' : 'the engineer'} returned no pull request`)
+  if (!run.branch) throw new Error(`PR #${run.pr} came back without its branch`)
+  if (history.length) await answer(run, first)
+}
+
+function ruling(v) {
+  if (v.verdict !== 'APPROVE' || v.findings.every((f) => f.severity === 'nit')) return v
+  return {
+    ...v,
+    verdict: 'CHANGES_REQUESTED',
+    summary: `${v.summary} (Approved with a blocking or should-fix finding open, so taken as changes requested.)`,
+  }
+}
+
+async function reviewUntilApproved(run) {
+  const { r, rounds, history } = run
+  if (run.pr) {
+    const last = history[history.length - 1]
+    rounds.push({
+      round: (last?.round ?? 0) + 1,
+      rebuttals: [],
+      note: last ? 'Continued from an earlier run.' : 'PR opened before this run.',
+    })
+    if (last) await answer(run, rounds[0])
+  } else {
+    await open(run)
+    if (!run.pr) return { outcome: 'Too large for one pull request; a split is proposed and nothing was opened.' }
+  }
+  const end = rounds[0].round + MAX_ROUNDS - 1
+  for (let round = rounds[0].round; ; round++) {
+    const v = ruling(await review(run, round))
+    rounds[rounds.length - 1].verdict = v
+    log(`${r.repo}#${run.pr} round ${round}: ${v.verdict}`)
+    if (v.verdict === 'APPROVE') return { approved: true, outcome: 'Approved; ready for the lead to merge once CI passes.' }
+    if (!v.findings.length) throw new Error(`the reviewer requested changes in round ${round} without any findings`)
+    history.push({ round, findings: v.findings, rebuttals: [] })
+    if (round === end) return { outcome: `Not approved after ${round} rounds; left open for Jon.` }
+    const next = { round: round + 1, rebuttals: [] }
+    rounds.push(next)
+    await answer(run, next)
+  }
 }
 
 async function runTicket(r, t) {
-  let pr = t.pr
-  let branch = t.branch
-  const rounds = []
-  const questions = []
-  if (pr !== undefined) {
-    rounds.push({ round: 1, engineer: 'PR opened before this run.' })
-  } else if (t.docsOnly) {
-    const w = await writeDocs(r, t)
-    if (!w) return failed(t, null, 'documentation writer failed')
-    pr = w.pr
-    branch = w.branch
-    questions.push(...w.questions)
-    rounds.push({ round: 1, writer: w.summary })
-  } else {
-    const w = await write(r, t)
-    if (!w) return failed(t, null, 'engineer failed')
-    pr = w.pr
-    branch = w.branch
-    rounds.push({ round: 1, engineer: w.summary })
-    if (w.docs.length) {
-      const d = await updateDocs(r, t, pr, branch, w.docs, [], 'Document', `Document ${r.repo}#${pr}`)
-      if (!d) return failed(t, pr, 'documentation writer failed')
-      questions.push(...d.questions)
-      rounds[0].writer = d.summary
-    }
+  const run = { r, t, pr: t.pr ?? null, branch: t.branch ?? null, split: [], rounds: [], questions: [], history: [...(t.history ?? [])] }
+  try {
+    return finish(run, await reviewUntilApproved(run))
+  } catch (error) {
+    return finish(run, { failed: error.message, outcome: `Stopped: ${error.message}.` })
   }
-  if (branch === undefined) branch = `(see gh pr view ${pr})`
-  const history = [...(t.history ?? [])]
-
-  // Answers the latest findings and records the answers; returns what failed, if anything.
-  async function answer(next) {
-    const last = history[history.length - 1]
-    const onDocs = last.findings.filter((f) => f.area === 'docs')
-    const onCode = last.findings.filter((f) => f.area !== 'docs')
-    const rebuttals = []
-    let docs = []
-    if (onCode.length) {
-      const f = await fix(r, t, pr, branch, last.round, onCode)
-      if (!f) return 'engineer fix failed'
-      next.engineer = f.summary
-      rebuttals.push(...f.rebuttals)
-      docs = f.docs
-    }
-    if (onDocs.length || docs.length) {
-      const d = await updateDocs(r, t, pr, branch, docs, onDocs, 'Fix', `Fix docs ${r.repo}#${pr} r${last.round}`)
-      if (!d) return 'documentation fix failed'
-      next.writer = d.summary
-      rebuttals.push(...d.rebuttals)
-      questions.push(...d.questions)
-    }
-    history[history.length - 1] = { ...last, rebuttals }
-    next.rebuttals = rebuttals
-    return undefined
-  }
-
-  const first = history.length ? history[history.length - 1].round + 1 : 1
-  if (history.length) {
-    rounds[0] = { round: first }
-    const error = await answer(rounds[0])
-    if (error) return failed(t, pr, error)
-  }
-  const end = first + MAX_ROUNDS - 1
-  for (let round = first; round <= end; round++) {
-    const v = await review(r, t, pr, round, history)
-    if (!v) return failed(t, pr, 'reviewer failed')
-    rounds[rounds.length - 1].verdict = v
-    log(`${r.repo}#${pr} round ${round}: ${v.verdict}`)
-    if (v.verdict === 'APPROVE') return finish(r, t, pr, branch, rounds, true, questions, history)
-    history.push({ round, findings: v.findings, rebuttals: [] })
-    if (round === end) break
-    const next = { round: round + 1 }
-    const error = await answer(next)
-    if (error) return failed(t, pr, error)
-    rounds.push(next)
-  }
-  return finish(r, t, pr, branch, rounds, false, questions, history)
 }
 
-async function runRepo(r) {
+function runRepo(r) {
   const t = r.tickets[0]
   if (r.tickets.length > 1) log(`${r.repo}: running #${t.number} only; the lead merges between runs, so later tickets wait`)
-  const res = await runTicket(r, t)
-  log(`${r.repo}#${t.number}: ${res.approved ? 'approved, ready to merge' : res.output ?? 'not approved'}`)
-  return res
+  return runTicket(r, t)
 }
 
 return parallel(args.repos.map((r) => () => runRepo(r)))

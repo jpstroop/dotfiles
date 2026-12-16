@@ -1,0 +1,322 @@
+import { deepEqual } from "node:assert/strict";
+import { doesNotMatch } from "node:assert/strict";
+import { equal } from "node:assert/strict";
+import { match } from "node:assert/strict";
+import { rejects } from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+
+const SOURCE = readFileSync(join(import.meta.dirname, "../workflows/ticket-loop.js"), "utf8");
+const AsyncFunction = (async () => {}).constructor;
+const body = new AsyncFunction("args", "agent", "parallel", "log", SOURCE.replace(/^export /, ""));
+
+const OPENED = { pr: 7, branch: "topic", summary: "Wrote it", docs: [], split: [] };
+const APPROVED = { verdict: "APPROVE", summary: "Good", findings: [] };
+const FIXED = { summary: "Fixed it", rebuttals: [], docs: [] };
+const DOCUMENTED = { summary: "Updated the README", rebuttals: [], questions: ["Which name?"] };
+const README = { file: "README.md", facts: "the option is now --all" };
+const finding = (severity = "blocking", area = "code", problem = "It breaks") => ({
+  severity,
+  area,
+  location: "src/a.ts:1",
+  problem,
+  fix: "Mend it",
+});
+const changes = (...findings) => ({ verdict: "CHANGES_REQUESTED", summary: "Not yet", findings });
+
+const argsFor = (ticket = {}, more = {}) => ({
+  repos: [{ repo: "demo", dir: "/work/demo", tickets: [{ number: 5, ...ticket }] }],
+  scratch: "/scratch",
+  ...more,
+});
+
+function assertSchema(schema) {
+  if (schema.type === "array") assertSchema(schema.items);
+  if (schema.type !== "object") return;
+  const names = Object.keys(schema.properties);
+  deepEqual((schema.required ?? []).filter((name) => !names.includes(name)), []);
+  Object.values(schema.properties).forEach(assertSchema);
+}
+
+async function run(args, answers = []) {
+  const left = [...answers];
+  const calls = [];
+  const logs = [];
+  const agent = async (prompt, opts) => {
+    assertSchema(opts.schema);
+    calls.push({ prompt, ...opts });
+    if (!left.length) throw new Error(`no answer ready for ${opts.label}`);
+    const next = left.shift();
+    if (next instanceof Error) throw next;
+    return next;
+  };
+  const parallel = (thunks) => Promise.all(thunks.map((thunk) => thunk().catch(() => null)));
+  const results = await body(args, agent, parallel, (text) => logs.push(text));
+  equal(left.length, 0, `${left.length} answers never asked for`);
+  return { results, result: results[0], calls, logs, labels: calls.map((call) => call.label) };
+}
+
+const resume = ({ pr, branch, history }, more = {}) => argsFor({ pr, branch, history, ...more });
+
+test("takes a ticket from writing through fixes to approval", async () => {
+  const rebuttals = [{ finding: "1", evidence: "a test" }];
+  const { result, labels, calls } = await run(argsFor(), [
+    { ...OPENED, docs: [README] },
+    DOCUMENTED,
+    changes(finding(), finding("should-fix", "docs", "Wrong name")),
+    { ...FIXED, rebuttals },
+    { ...DOCUMENTED, questions: [] },
+    APPROVED,
+  ]);
+  deepEqual(labels, [
+    "Write demo#5",
+    "Document demo#7",
+    "Review demo#7 r1",
+    "Fix demo#7 r1",
+    "Fix docs demo#7 r1",
+    "Review demo#7 r2",
+  ]);
+  equal(result.approved, true);
+  equal(result.failed, null);
+  deepEqual([result.pr, result.branch, result.ticket], [7, "topic", 5]);
+  deepEqual(result.questions, ["Which name?"]);
+  match(calls[1].prompt, /README\.md: the option is now --all/);
+  doesNotMatch(calls[2].prompt, /This is round/);
+  match(calls[3].prompt, /It breaks/);
+  doesNotMatch(calls[3].prompt, /Wrong name/);
+  match(calls[4].prompt, /Wrong name/);
+  match(calls[5].prompt, /Round 1 findings:[\s\S]*Rebutted with evidence:\n- 1: a test/);
+  doesNotMatch(calls[5].prompt, /Round 0/);
+});
+
+test("stops after the last round with the findings still to answer", async () => {
+  const { result } = await run(argsFor({}, { maxRounds: 1 }), [OPENED, changes(finding())]);
+  equal(result.approved, false);
+  equal(result.failed, null);
+  match(result.logEntry, /Not approved after 1 rounds; left open for Jon/);
+  const next = await run(resume(result), [FIXED, APPROVED]);
+  deepEqual(next.labels, ["Fix demo#7 r1", "Review demo#7 r2"]);
+});
+
+test("a docs-only ticket goes to the documentation writer", async () => {
+  const opened = { pr: 7, branch: "topic", summary: "Wrote the guide", questions: ["Who reads it?"] };
+  const { result, calls } = await run(argsFor({ docsOnly: true }), [opened, APPROVED]);
+  equal(calls[0].agentType, "documentation-writer");
+  equal(result.approved, true);
+  deepEqual(result.questions, ["Who reads it?"]);
+  match(result.logEntry, /Documentation writer, round 1:\*\* Wrote the guide/);
+});
+
+test("9: an engineer who dies before opening anything still leaves a full result", async () => {
+  for (const death of [null, new Error("out of budget")]) {
+    const { result } = await run(argsFor(), [death]);
+    deepEqual(Object.keys(result).sort(), [
+      "approved",
+      "branch",
+      "dir",
+      "failed",
+      "history",
+      "logEntry",
+      "pr",
+      "questions",
+      "repo",
+      "split",
+      "ticket",
+    ]);
+    equal(result.approved, false);
+    match(result.failed, death ? /out of budget/ : /the engineer died/);
+    match(result.logEntry, /ticket #5 \(no pull request\)[\s\S]*Stopped: /);
+    const again = await run(resume(result), [OPENED, APPROVED]);
+    equal(again.result.approved, true);
+  }
+});
+
+test("9: when the first documentation update dies, the next run does it and then reviews", async () => {
+  const { result } = await run(argsFor(), [{ ...OPENED, docs: [README] }, null]);
+  deepEqual([result.pr, result.branch], [7, "topic"]);
+  match(result.failed, /the documentation writer died/);
+  match(result.logEntry, /Engineer, round 1:\*\* Wrote it/);
+  const next = await run(resume(result), [DOCUMENTED, APPROVED]);
+  deepEqual(next.labels, ["Document demo#7", "Review demo#7 r1"]);
+  match(next.calls[0].prompt, /README\.md: the option is now --all/);
+});
+
+test("9: when the reviewer dies, the next run goes straight to review", async () => {
+  const { result } = await run(argsFor(), [
+    { ...OPENED, docs: [README] },
+    DOCUMENTED,
+    changes(finding(), finding("nit", "docs")),
+    { ...FIXED, docs: [README] },
+    DOCUMENTED,
+    null,
+  ]);
+  match(result.failed, /the reviewer died/);
+  deepEqual(result.questions, ["Which name?", "Which name?"]);
+  match(result.logEntry, /Reviewer, round 1: CHANGES REQUESTED[\s\S]*Engineer, round 2[\s\S]*Questions for Jon/);
+  const next = await run(resume(result), [APPROVED]);
+  deepEqual(next.labels, ["Review demo#7 r2"]);
+  match(next.calls[0].prompt, /Round 1 findings/);
+});
+
+test("9: when a fix dies, the next run does the fix", async () => {
+  const { result } = await run(argsFor(), [OPENED, changes(finding()), null]);
+  equal(result.history.length, 1);
+  const next = await run(resume(result), [FIXED, APPROVED]);
+  deepEqual(next.labels, ["Fix demo#7 r1", "Review demo#7 r2"]);
+});
+
+test("9: when only the documentation fix dies, the next run does only that", async () => {
+  const rebuttals = [{ finding: "1", evidence: "a test" }];
+  const { result } = await run(argsFor(), [
+    OPENED,
+    changes(finding(), finding("should-fix", "docs", "Wrong name")),
+    { ...FIXED, rebuttals, docs: [README] },
+    null,
+  ]);
+  match(result.logEntry, /Engineer, round 2:\*\* Fixed it[\s\S]*Rebuttals:\*\* 1: a test/);
+  const next = await run(resume(result), [DOCUMENTED, APPROVED]);
+  deepEqual(next.labels, ["Fix docs demo#7 r1", "Review demo#7 r2"]);
+  match(next.calls[0].prompt, /README\.md: the option is now --all[\s\S]*Wrong name/);
+  match(next.calls[1].prompt, /- 1: a test/);
+});
+
+test("9: one repository's failure doesn't disturb another", async () => {
+  const args = argsFor();
+  args.repos.push({ ...args.repos[0], repo: "other" });
+  const agent = async (prompt, { label }) => {
+    if (label.includes("other")) return null;
+    return label.startsWith("Write") ? OPENED : APPROVED;
+  };
+  const results = await body(args, agent, (thunks) => Promise.all(thunks.map((f) => f())), () => {});
+  deepEqual(
+    results.map((r) => [r.repo, r.approved]),
+    [
+      ["demo", true],
+      ["other", false],
+    ],
+  );
+});
+
+test("10: the engineer can propose a split instead of a pull request", async () => {
+  const split = [
+    { title: "Read the file", scope: "the reader" },
+    { title: "Show it", scope: "the view" },
+  ];
+  for (const none of [{}, { pr: 0, branch: "" }]) {
+    const answer = { summary: "A series on this ticket", docs: [], split, ...none };
+    const { result, calls } = await run(argsFor(), [answer]);
+    match(calls[0].prompt, /600 changed lines[\s\S]*return the proposed split/);
+    equal(calls[0].schema.required.includes("pr"), false);
+    deepEqual(result.split, split);
+    deepEqual([result.pr, result.approved, result.failed], [null, false, null]);
+    match(result.logEntry, /A series on this ticket[\s\S]*1\. Read the file: the reader\n2\. Show it/);
+  }
+});
+
+test("10: neither a pull request nor a split is a failure", async () => {
+  const { result } = await run(argsFor(), [{ summary: "Nothing", docs: [], split: [] }]);
+  match(result.failed, /the engineer returned no pull request/);
+});
+
+test("10: one of a series ends Part of the ticket, for every agent", async () => {
+  const answers = [OPENED, changes(finding()), FIXED, APPROVED];
+  const part = await run(argsFor({ part: true }), answers);
+  const [write, review, fix] = part.calls.map((call) => call.prompt);
+  match(write, /ending "Part of #5\."/);
+  match(write, /one of a series/);
+  match(review, /one of a series[\s\S]*ends "Part of #5\."/);
+  for (const prompt of [write, review, fix]) doesNotMatch(prompt, /Closes #/);
+
+  const whole = await run(argsFor(), answers);
+  match(whole.calls[0].prompt, /ending "Closes #5\."/);
+  for (const { prompt } of whole.calls) doesNotMatch(prompt, /one of a series/);
+
+  const opened = { pr: 7, branch: "topic", summary: "Wrote", questions: [] };
+  const docs = await run(argsFor({ part: true, docsOnly: true }), [opened, APPROVED]);
+  match(docs.calls[0].prompt, /ending "Part of #5\."/);
+  match(docs.calls[0].prompt, /one of a series/);
+});
+
+test("11: an approval with a finding open counts as changes requested", async () => {
+  for (const severity of ["blocking", "should-fix"]) {
+    const mixed = { ...APPROVED, findings: [finding(severity)] };
+    const { result, labels } = await run(argsFor(), [OPENED, mixed, FIXED, APPROVED]);
+    deepEqual(labels.slice(2), ["Fix demo#7 r1", "Review demo#7 r2"]);
+    equal(result.approved, true);
+    match(result.logEntry, /round 1: CHANGES REQUESTED.*taken as changes requested/);
+  }
+});
+
+test("11: an approval with only nits stands", async () => {
+  const { result } = await run(argsFor(), [OPENED, { ...APPROVED, findings: [finding("nit")] }]);
+  equal(result.approved, true);
+});
+
+test("11: a request for changes without findings stops the run", async () => {
+  const { result } = await run(argsFor(), [OPENED, changes()]);
+  equal(result.approved, false);
+  match(result.failed, /without any findings/);
+  const next = await run(resume(result), [APPROVED]);
+  deepEqual(next.labels, ["Review demo#7 r1"]);
+});
+
+test("12: the owner's rulings reach every agent", async () => {
+  const decisions = "Keep the old name.";
+  const code = await run(argsFor({ decisions }), [
+    { ...OPENED, docs: [README] },
+    DOCUMENTED,
+    changes(finding()),
+    FIXED,
+    APPROVED,
+  ]);
+  const opened = { pr: 7, branch: "topic", summary: "Wrote", questions: [] };
+  const docs = await run(argsFor({ decisions, docsOnly: true }), [opened, APPROVED]);
+  for (const { prompt } of [...code.calls, ...docs.calls]) match(prompt, /Keep the old name\./);
+});
+
+test("13: a pull request needs its branch, and a branch or history its pull request", async () => {
+  await rejects(run(argsFor({ pr: 7 })), /demo#5 has a pr without its branch/);
+  await rejects(run(argsFor({ branch: "topic" })), /branch or history without its pr/);
+  await rejects(run(argsFor({ history: [{}] })), /branch or history without its pr/);
+  const { result } = await run(argsFor(), [{ ...OPENED, branch: undefined }]);
+  equal(result.pr, 7);
+  match(result.failed, /PR #7 came back without its branch/);
+});
+
+test("13: an approval isn't logged as a merge", async () => {
+  const { result, logs } = await run(argsFor({ pr: 7, branch: "topic" }), [APPROVED]);
+  doesNotMatch(result.logEntry + logs.join(), /merged/i);
+  match(result.logEntry, /Approved; ready for the lead to merge/);
+});
+
+test("13: bad arguments stop the run before any agent starts", async () => {
+  const [demo] = argsFor().repos;
+  const cases = [
+    [undefined, /repos is missing or empty; scratch is missing/],
+    [JSON.stringify(argsFor()), /repos is missing/],
+    [{ ...argsFor(), repos: [] }, /repos is missing or empty/],
+    [{ ...argsFor(), scratch: undefined }, /scratch is missing/],
+    [{ ...argsFor(), maxRounds: 0 }, /maxRounds/],
+    [{ ...argsFor(), repos: [{ ...demo, dir: "" }] }, /needs repo and dir/],
+    [{ ...argsFor(), repos: [{ ...demo, tickets: [] }] }, /demo has no tickets/],
+    [{ ...argsFor(), repos: [{ ...demo, tickets: undefined }] }, /demo has no tickets/],
+    [{ ...argsFor(), repos: [{ ...demo, tickets: [{}] }] }, /ticket without a number/],
+    [{ ...argsFor(), repos: [demo, { ...demo, repo: "Demo" }] }, /Demo is listed twice/],
+  ];
+  for (const [args, reason] of cases) await rejects(run(args), reason);
+});
+
+test("13: arguments no longer used are ignored", async () => {
+  const more = { mergeScript: "/a/merge_pr.sh", logPath: "/a/log.md" };
+  const { result } = await run(argsFor({}, more), [OPENED, APPROVED]);
+  equal(result.approved, true);
+  doesNotMatch(SOURCE, /mergeScript|logPath/);
+});
+
+test("meta comes first and is a pure literal", () => {
+  match(SOURCE, /^export const meta = \{/);
+  const literal = SOURCE.slice(SOURCE.indexOf("{"), SOURCE.indexOf("\n}\n") + 2);
+  equal(new Function(`return ${literal}`)().name, "ticket-loop");
+  doesNotMatch(literal, /`|\.\.\./);
+});
