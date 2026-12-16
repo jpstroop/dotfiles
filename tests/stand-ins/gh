@@ -1,0 +1,69 @@
+#!/usr/bin/env node
+import { execFileSync } from "node:child_process";
+import { appendFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const statePath = join(process.env.STAND_IN_DIR, "state.json");
+const state = JSON.parse(readFileSync(statePath, "utf8"));
+const args = process.argv.slice(2);
+const command = args.slice(0, 2).join(" ");
+const option = (name) => {
+  const at = args.indexOf(name);
+  return at < 0 ? undefined : args[at + 1];
+};
+appendFileSync(join(process.env.STAND_IN_DIR, "calls"), `${JSON.stringify(args)}\n`);
+
+const git = (...words) =>
+  execFileSync("git", ["-C", state.remote, ...words], { encoding: "utf8" }).trim();
+
+function answer({ out = "", error = "", status = 0 }) {
+  process.stdout.write(typeof out === "string" ? out : JSON.stringify(out));
+  process.stderr.write(error);
+  process.exitCode = status;
+}
+
+function merge() {
+  const branch = state.details.headRefName;
+  const expected = option("--match-head-commit");
+  if (expected !== undefined && expected !== git("rev-parse", branch)) {
+    answer({ error: "Head branch was modified. Review and try the merge again.\n", status: 1 });
+    return;
+  }
+  const message = `${option("--subject")}\n\n${option("--body")}`;
+  const sha = git("commit-tree", `${branch}^{tree}`, "-p", "main", "-m", message);
+  git("update-ref", "refs/heads/main", sha);
+  git("update-ref", "-d", `refs/heads/${branch}`);
+  writeFileSync(statePath, JSON.stringify({ ...state, merged: { state: "MERGED", mergeCommit: { oid: sha } } }));
+  answer(state.afterMerge ?? {});
+}
+
+switch (command) {
+  case "pr view":
+    if (option("--json").includes("mergeCommit")) {
+      const [next, ...later] = state.mergedViews ?? [];
+      if (next) writeFileSync(statePath, JSON.stringify({ ...state, mergedViews: later }));
+      answer(next ?? { out: state.merged ?? { state: "OPEN", mergeCommit: null } });
+    } else {
+      answer(state.detailsError ?? { out: state.details });
+      const details = { ...state.details, ...state.laterDetails };
+      writeFileSync(statePath, JSON.stringify({ ...state, details, detailsError: state.laterDetailsError ?? state.detailsError }));
+    }
+    break;
+  case "pr checks": {
+    const [next, ...later] = state.checks;
+    if (later.length) writeFileSync(statePath, JSON.stringify({ ...state, checks: later }));
+    answer(next);
+    break;
+  }
+  case "pr merge":
+    if (state.mergeError) answer(state.mergeError);
+    else merge();
+    break;
+  case "issue comment":
+    answer(state.commentErrors?.[args[2]] ?? {});
+    break;
+  default:
+    answer({ error: `unexpected gh ${args.join(" ")}\n`, status: 1 });
+}
