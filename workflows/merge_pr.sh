@@ -8,6 +8,7 @@ owner=jpstroop
 poll_seconds=10
 register_polls=30
 finish_polls=360
+confirm_reads=5
 
 refuse() {
   print -ru2 -- "NOT MERGED: $1"
@@ -38,29 +39,33 @@ origin=${${${origin:l}%/}%.git}
 [[ $origin =~ '^(https://([^/@]+@)?|ssh://git@|git@)github\.com[:/](.+)$' && $match[3] == ${slug:l} ]] ||
   refuse "$dir is not a checkout of $slug"
 
-details=$(gh pr view $n -R $slug --json \
-  title,body,state,baseRefName,headRefName,headRefOid,commits,closingIssuesReferences) ||
-  refuse "couldn't read $repo#$n"
-
 field() {
   jq -er --arg slug "${slug:l}" "$1" <<< "$details"
 }
 text() {
   field "$1 | select(test(\"\\\\S\"))" || refuse "$repo#$n has no readable ${1#.}"
 }
-title=$(text .title) || exit 1
-message=$(text .body) || exit 1
-state=$(text .state) || exit 1
-base=$(text .baseRefName) || exit 1
-branch=$(text .headRefName) || exit 1
-head=$(text .headRefOid) || exit 1
-commits=$(field '.commits[] | "- \(.oid[0:7]) \(.messageHeadline)"') || refuse "couldn't read the commits of $repo#$n"
-pushed=(${(f)"$(field '.commits[].oid')"} $head)
-tickets=$(field '[.closingIssuesReferences[]
-  | select("\(.repository.owner.login)/\(.repository.name)" | ascii_downcase == $slug)
-  | .number] | join("\n")') || refuse "couldn't read the tickets $repo#$n closes"
-[[ $state == OPEN ]] || refuse "$repo#$n is $state, not open"
-[[ $base == main ]] || refuse "$repo#$n merges into $base, not main"
+read_pull_request() {
+  details=$(gh pr view $n -R $slug --json \
+    title,body,state,baseRefName,headRefName,headRefOid,commits,closingIssuesReferences) ||
+    refuse "couldn't read $repo#$n"
+  title=$(text .title) || exit 1
+  message=$(text .body) || exit 1
+  state=$(text .state) || exit 1
+  base=$(text .baseRefName) || exit 1
+  branch=$(text .headRefName) || exit 1
+  head=$(text .headRefOid) || exit 1
+  commits=$(field '.commits[] | "- \(.oid[0:7]) \(.messageHeadline)"') ||
+    refuse "couldn't read the commits of $repo#$n"
+  pushed=(${(f)"$(field '.commits[].oid')"} $head)
+  tickets=$(field '[.closingIssuesReferences[]
+    | select("\(.repository.owner.login)/\(.repository.name)" | ascii_downcase == $slug)
+    | .number] | join("\n")') || refuse "couldn't read the tickets $repo#$n closes"
+  [[ $state == OPEN ]] || refuse "$repo#$n is $state, not open"
+  [[ $base == main ]] || refuse "$repo#$n merges into $base, not main"
+}
+read_pull_request
+checked=$head
 
 errors=$(mktemp) || refuse "couldn't make a temporary file"
 trap 'rm -f "$errors"' EXIT
@@ -100,22 +105,27 @@ case $verdict in
     ;;
 esac
 
+read_pull_request
+[[ $head == $checked ]] || refuse "$repo#$n has new commits since the checks were read; run again"
+
 gh pr merge $n -R $slug --squash --delete-branch --match-head-commit $head \
   --subject "$title (#$n)" --body "$message"
 merge_status=$?
-merged=$(gh pr view $n -R $slug --json state,mergeCommit)
-state=$(jq -er .state <<< "$merged") || state=unknown
-sha=$(jq -er .mergeCommit.oid <<< "$merged") || sha=
-if [[ $state != MERGED || -z $sha ]]; then
-  if [[ $state == MERGED || ( $state == unknown && $merge_status == 0 ) ]]; then
-    print -ru2 -- "MERGED $repo#$n, but couldn't read the merge commit; the local checkout and the tickets were left alone"
-    exit 2
-  fi
-  [[ $state == unknown ]] && {
-    print -ru2 -- "NOT CONFIRMED: the merge of $repo#$n failed and its state can't be read; check it on GitHub"
-    exit 1
-  }
-  refuse "$repo#$n is still $state after gh pr merge; see any error above"
+for (( reads = 1; reads <= confirm_reads; reads++ )); do
+  merged=$(gh pr view $n -R $slug --json state,mergeCommit)
+  state=$(jq -er .state <<< "$merged") || state=unknown
+  sha=$(jq -er .mergeCommit.oid <<< "$merged") || sha=
+  [[ $state == MERGED && -n $sha ]] && break
+  (( reads == confirm_reads )) || sleep $poll_seconds
+done
+if [[ $state == MERGED && -z $sha ]]; then
+  print -ru2 -- "MERGED $repo#$n, but couldn't read the merge commit; the local checkout and the tickets were left alone"
+  exit 2
+elif [[ $state != MERGED ]]; then
+  (( merge_status == 0 )) || [[ $state == unknown ]] ||
+    refuse "$repo#$n is still $state after gh pr merge failed; see the error above"
+  print -ru2 -- "NOT CONFIRMED: gh pr merge exited with $merge_status and the state of $repo#$n is $state; check it on GitHub. If it was merged, the local checkout and the tickets still need updating"
+  exit 1
 fi
 short=${sha[1,7]}
 

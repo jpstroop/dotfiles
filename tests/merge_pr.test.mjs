@@ -1,4 +1,5 @@
 import { deepEqual } from "node:assert/strict";
+import { doesNotMatch } from "node:assert/strict";
 import { equal } from "node:assert/strict";
 import { match } from "node:assert/strict";
 import { notEqual } from "node:assert/strict";
@@ -129,7 +130,7 @@ test("merges with the pull request's own title and body, then updates the checko
   equal(sha, box.gitIn(join(box.root, "remotes/jpstroop/demo.git"), "rev-parse", "main"));
   deepEqual(box.branches(), ["main"]);
   match(text, new RegExp(`demo#7 merged as ${sha.slice(0, 7)}; local on main`));
-  equal(box.calls("pr view").length, 2);
+  equal(box.calls("pr view").length, 3);
   equal(
     commentOf(box),
     `Done in #7, squash-merged to main as ${sha.slice(0, 7)}, not yet released. Branch commits:\n\n` +
@@ -226,6 +227,37 @@ test("3: refuses when anything needed is empty or missing", (t) => {
   for (const [details, reason] of cases) {
     const box = setUp(t, { details });
     refused(box, box.run(), reason);
+  }
+});
+
+test("3: merges with the title, body and tickets as they are once the checks pass", (t) => {
+  const box = setUp(t, {
+    checks: [PENDING, PASSED],
+    laterDetails: { title: "Better title", body: "Part of #5.", closingIssuesReferences: [] },
+  });
+  const { status, text } = box.run();
+  equal(status, 0, text);
+  equal(box.onMain(), "Better title (#7)\n\nPart of #5.");
+  deepEqual(box.calls("issue comment"), []);
+});
+
+test("3: refuses when the pull request changed for the worse during the wait", (t) => {
+  const cases = [
+    [{ laterDetails: { baseRefName: "other" } }, /merges into other, not main/],
+    [{ laterDetails: { state: "CLOSED" } }, /is CLOSED, not open/],
+    [{ laterDetails: { body: "" } }, /no readable body/],
+    [{ laterDetailsError: { error: "timeout\n", status: 1 } }, /couldn't read demo#7/],
+  ];
+  for (const [changes, reason] of cases) {
+    const box = setUp(t, { checks: [PENDING, PASSED], ...changes });
+    refused(box, box.run(), reason);
+  }
+});
+
+test("6: refuses new commits that arrive during the wait", (t) => {
+  for (const checks of [[PENDING, PASSED], [NO_CHECKS]]) {
+    const box = setUp(t, { checks, laterDetails: { headRefOid: "0".repeat(40) } });
+    refused(box, box.run(["--no-ci", "demo", "7", box.dir]), /new commits since the checks were read/);
   }
 });
 
@@ -330,14 +362,43 @@ test("7: shows why a merge failed", (t) => {
   match(text, /NOT MERGED/);
 });
 
-test("7: tells an unconfirmed merge from a failed one", (t) => {
-  const mergedView = { error: "timeout\n", status: 1 };
-  const unknown = setUp(t, { mergedView, mergeError: { error: "timeout\n", status: 1 } }).run();
-  equal(unknown.status, 1);
-  match(unknown.text, /NOT CONFIRMED/);
-  const merged = setUp(t, { mergedView }).run();
-  equal(merged.status, 2);
-  match(merged.text, /MERGED demo#7, but couldn't read the merge commit/);
+const UNREADABLE = { error: "timeout\n", status: 1 };
+const STILL_OPEN = { out: { state: "OPEN", mergeCommit: null } };
+
+test("7: reads the state again when it lags behind the merge", (t) => {
+  for (const early of [STILL_OPEN, UNREADABLE, { out: { state: "MERGED", mergeCommit: null } }]) {
+    const box = setUp(t, { mergedViews: [early, early, early, early] });
+    const { status, text } = box.run();
+    equal(status, 0, text);
+    match(text, /demo#7 merged as/);
+    match(text, /commented on #5/);
+    equal(box.sleeps(), 4);
+  }
+});
+
+test("7: a merge gh accepted but whose state never agrees is unconfirmed", (t) => {
+  for (const view of [STILL_OPEN, UNREADABLE]) {
+    const box = setUp(t, { mergedViews: Array(5).fill(view) });
+    const { status, text } = box.run();
+    equal(status, 1, text);
+    match(text, /NOT CONFIRMED/);
+    doesNotMatch(text, /NOT MERGED/);
+    deepEqual(box.calls("issue comment"), []);
+  }
+});
+
+test("7: a failed merge whose state can't be read is unconfirmed", (t) => {
+  const box = setUp(t, { mergedViews: Array(5).fill(UNREADABLE), mergeError: UNREADABLE });
+  const { status, text } = box.run();
+  equal(status, 1, text);
+  match(text, /NOT CONFIRMED/);
+});
+
+test("7: says a merge went through when only its commit can't be read", (t) => {
+  const view = { out: { state: "MERGED", mergeCommit: null } };
+  const { status, text } = setUp(t, { mergedViews: Array(5).fill(view) }).run();
+  equal(status, 2, text);
+  match(text, /MERGED demo#7, but couldn't read the merge commit/);
 });
 
 function mergedButNot(result, reason) {
