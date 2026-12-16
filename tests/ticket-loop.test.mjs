@@ -219,6 +219,16 @@ test("10: neither a pull request nor a split is a failure", async () => {
   match(result.failed, /the engineer returned no pull request/);
 });
 
+test("10: a pull request that comes with a split stops the run", async () => {
+  const split = [{ title: "The rest", scope: "the view" }];
+  const { result, labels } = await run(argsFor(), [{ ...OPENED, docs: [README], split }]);
+  deepEqual(labels, ["Write demo#5"]);
+  deepEqual([result.pr, result.branch, result.approved], [7, "topic", false]);
+  deepEqual(result.split, split);
+  match(result.failed, /opened PR #7 and proposed a split as well/);
+  deepEqual(result.history.at(-1).docs, [README]);
+});
+
 test("10: one of a series ends Part of the ticket, for every agent", async () => {
   const answers = [OPENED, changes(finding()), FIXED, APPROVED];
   const part = await run(argsFor({ part: true }), answers);
@@ -299,6 +309,13 @@ test("13: bad arguments stop the run before any agent starts", async () => {
     [{ ...argsFor(), scratch: undefined }, /scratch is missing/],
     [{ ...argsFor(), maxRounds: 0 }, /maxRounds/],
     [{ ...argsFor(), repos: [{ ...demo, dir: "" }] }, /needs repo and dir/],
+    [{ ...argsFor(), repos: [{ ...demo, repo: 5 }] }, /needs repo and dir/],
+    [{ ...argsFor(), repos: [{ ...demo, dir: 5 }] }, /needs repo and dir/],
+    [argsFor({ number: -1 }), /ticket without a number above 0/],
+    [argsFor({ number: "5" }), /ticket without a number above 0/],
+    [argsFor({ pr: "7", branch: "topic" }), /demo#5 has a pr that isn't a number above 0/],
+    [argsFor({ pr: 0 }), /demo#5 has a pr that isn't a number above 0/],
+    [argsFor({ pr: 7, branch: "topic", history: {} }), /demo#5 has a history that isn't a list/],
     [{ ...argsFor(), repos: [{ ...demo, tickets: [] }] }, /demo has no tickets/],
     [{ ...argsFor(), repos: [{ ...demo, tickets: undefined }] }, /demo has no tickets/],
     [{ ...argsFor(), repos: [{ ...demo, tickets: [{}] }] }, /ticket without a number/],

@@ -20,18 +20,21 @@ export const meta = {
 // Returns one result per repo: { repo, dir, ticket, pr, branch, approved, failed, split, questions, history, logEntry }.
 // failed says what stopped the run, or is null; split holds the pull requests the engineer proposes instead of one, if any.
 
+const isNumber = (value) => Number.isInteger(value) && value > 0
+const isText = (value) => typeof value === 'string' && value !== ''
+
 function checkArgs(a) {
   const problems = []
   const repos = Array.isArray(a?.repos) ? a.repos : []
   if (!repos.length) problems.push('repos is missing or empty')
   if (!a?.scratch) problems.push('scratch is missing')
-  if (a?.maxRounds != null && !(Number.isInteger(a.maxRounds) && a.maxRounds > 0))
+  if (a?.maxRounds != null && !isNumber(a.maxRounds))
     problems.push('maxRounds must be a whole number above 0')
   const seen = new Set()
   for (const r of repos) {
     const name = r?.repo
-    if (!name || !r.dir) {
-      problems.push('each of repos needs repo and dir')
+    if (!isText(name) || !isText(r.dir)) {
+      problems.push('each of repos needs repo and dir, as text')
       continue
     }
     if (seen.has(name.toLowerCase())) problems.push(`${name} is listed twice; give it once with all its tickets`)
@@ -39,7 +42,9 @@ function checkArgs(a) {
     if (!Array.isArray(r.tickets) || !r.tickets.length) problems.push(`${name} has no tickets`)
     else
       for (const t of r.tickets) {
-        if (!Number.isInteger(t?.number)) problems.push(`${name} has a ticket without a number`)
+        if (!isNumber(t?.number)) problems.push(`${name} has a ticket without a number above 0`)
+        else if (t.pr != null && !isNumber(t.pr)) problems.push(`${name}#${t.number} has a pr that isn't a number above 0`)
+        else if (t.history != null && !Array.isArray(t.history)) problems.push(`${name}#${t.number} has a history that isn't a list`)
         else if (t.pr && !t.branch) problems.push(`${name}#${t.number} has a pr without its branch`)
         else if (!t.pr && (t.branch || t.history?.length)) problems.push(`${name}#${t.number} has a branch or history without its pr`)
       }
@@ -350,6 +355,7 @@ async function open(run) {
   if (w.docs?.length) history.push({ round: 0, findings: [], rebuttals: [], docs: w.docs })
   if (!run.pr) throw new Error(`${t.docsOnly ? 'the documentation writer' : 'the engineer'} returned no pull request`)
   if (!run.branch) throw new Error(`PR #${run.pr} came back without its branch`)
+  if (run.split.length) throw new Error(`the engineer opened PR #${run.pr} and proposed a split as well`)
   if (history.length) await answer(run, first)
 }
 
