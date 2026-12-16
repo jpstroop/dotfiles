@@ -16,7 +16,9 @@ gh pr checks $n -R jpstroop/$repo 2>/dev/null | awk '{print $2}' | grep -qvE '^p
 commits=$(gh pr view $n -R jpstroop/$repo --json commits --jq '.commits[]|"- \(.oid[0:7]) \(.messageHeadline)"')
 issues=$(gh pr view $n -R jpstroop/$repo --json body --jq .body | grep -oE '^Closes #[0-9]+' | grep -oE '[0-9]+')
 branch=$(gh pr view $n -R jpstroop/$repo --json headRefName -q .headRefName)
-gh pr merge $n -R jpstroop/$repo --squash --delete-branch >/dev/null 2>&1
+title=$(gh pr view $n -R jpstroop/$repo --json title --jq .title)
+message=$(gh pr view $n -R jpstroop/$repo --json body --jq .body)
+gh pr merge $n -R jpstroop/$repo --squash --delete-branch --subject "$title (#$n)" --body "$message" >/dev/null 2>&1
 state=$(gh pr view $n -R jpstroop/$repo --json state,mergeCommit --jq '.state+" "+.mergeCommit.oid[0:7]')
 [[ $state == MERGED* ]] || {
   echo "MERGE FAILED $repo#$n: $state"; exit 1
@@ -28,7 +30,7 @@ if [[ $(git branch --show-current) == main ]]; then git pull -q --ff-only; fi
 git fetch -q origin main:main 2>/dev/null
 git branch -q -D $branch 2>/dev/null
 for i in ${(f)issues}; do
-  earlier=$(git log main -E --grep="Part of #$i([^0-9]|$)" --format='- %h %s')
+  earlier=$(git log main -E --grep="Part of #$i([^0-9]|$)" --format='- %h %s' | grep -v "^- $sha")
   body="Done in #$n, squash-merged to main as $sha, not yet released. Branch commits:
 
 $commits"
