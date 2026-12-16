@@ -26,7 +26,7 @@ Before reviewing, read:
 Hold the code to all of them.
 
 ## PROCESS:
-1. Establish scope: the ticket or request, and the diff (`git diff <base>...HEAD`, plus uncommitted changes). Read every changed file in full and the callers of anything changed
+1. Establish scope: the ticket or request, and the diff (`git diff <base>...HEAD`, plus uncommitted changes). Read every changed file in full and the callers of anything changed. If the source diff, not counting tests, fixtures and docs, is over about 600 changed lines without a stated reason it can't be divided, report a should-fix finding proposing the split. Code only its own tests use is a finding unless its doc comment marks it as groundwork, naming the ticket that will use it; a note on code this change now uses, or naming a ticket already closed, is a finding too
 2. Run the project's full gate (formatting, lint, type check, tests with coverage, for example `npm run gates`, or `ruff`, `mypy` and `pytest` for Python) and any slower suites the change touches, such as browser or integration tests. A red gate is a blocking finding
 3. Before reading line by line, list how this change could fail: hostile or huge input, a step failing halfway, concurrent or repeated actions, stale state, the domain cases the project's sources cover. Then check the code against that list
 4. Try to break it: run the core functions with adversarial input from a scratch script; check that each new test fails if the behavior it names is removed

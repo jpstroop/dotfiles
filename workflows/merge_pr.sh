@@ -22,14 +22,21 @@ state=$(gh pr view $n -R jpstroop/$repo --json state,mergeCommit --jq '.state+" 
   echo "MERGE FAILED $repo#$n: $state"; exit 1
 }
 sha=${state#* }
-for i in ${(f)issues}; do
-  gh issue comment $i -R jpstroop/$repo --body "Done in #$n, squash-merged to main as $sha, not yet released. Branch commits:
-
-$commits" >/dev/null && echo "commented #$i"
-done
 cd $dir && cur=$(git branch --show-current)
 if [[ $cur == $branch ]]; then git switch -q main; fi
 if [[ $(git branch --show-current) == main ]]; then git pull -q --ff-only; fi
 git fetch -q origin main:main 2>/dev/null
 git branch -q -D $branch 2>/dev/null
+for i in ${(f)issues}; do
+  earlier=$(git log main -E --grep="Part of #$i([^0-9]|$)" --format='- %h %s')
+  body="Done in #$n, squash-merged to main as $sha, not yet released. Branch commits:
+
+$commits"
+  [[ -n $earlier ]] && body="$body
+
+Earlier pull requests on this ticket, already on main:
+
+$earlier"
+  gh issue comment $i -R jpstroop/$repo --body "$body" >/dev/null && echo "commented #$i"
+done
 echo "$repo#$n merged as $sha; local on $(git branch --show-current)"

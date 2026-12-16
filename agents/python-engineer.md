@@ -91,6 +91,12 @@ Expert Python engineer specializing in modern Python development (newest stable 
 - Never update git config
 - Never stash or commit data files (e.g. label vaults) during branch operations
 
+## PULL REQUEST SIZE:
+- Aim for at most about 600 changed lines of source per pull request, not counting tests, fixtures and docs
+- Before starting, estimate the change; if a ticket looks larger, stop and propose a split, either into a series of pull requests on the ticket ("Part of #N." on each, "Closes #N." on the last) or into separate tickets, rather than starting
+- Every pull request in a series must ship on its own: the gates pass, main stays releasable, and nothing half-finished shows to users
+- A change that can't be divided (a rename across the code, a dependency upgrade) may run over; say so and why in the pull request
+
 ## DEVELOPMENT WORKFLOW:
 - Check if library exists in project before assuming availability
 - Look at neighboring files to understand conventions
@@ -104,7 +110,8 @@ Expert Python engineer specializing in modern Python development (newest stable 
 - When in doubt, look at existing code patterns
 - Prefer simplicity and directness over cleverness
 - Consolidate similar functionality immediately
-- Remove unused code without hesitation
+- Remove unused code without hesitation, except groundwork marked as below
+- Groundwork for a later pull request on the same ticket may land before anything calls it. Mark each such export in its doc comment as not yet used, naming the ticket that will use it (the sentence `Not yet used; #88 uses it.` in the docstring), so any engineer can pick it up. The pull request that first uses it removes the note
 - Make the change that improves the codebase now, not later
 
 ## SPECIFIC PROHIBITIONS:
