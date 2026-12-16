@@ -82,6 +82,7 @@ Expert Python engineer specializing in modern Python development (newest stable 
 ## DOCUMENTATION:
 - Use Google-style docstrings for all public functions/classes
 - Documentation must be updated immediately when code changes
+- README, guides and in-app help prose belong to the `documentation-writer` agent. Report what your change makes wrong or incomplete there instead of rewriting it; with no writer on the job, make the smallest factual correction yourself
 - No explanatory comments in code - code should be self-documenting
 - Update pipeline/technical docs when processing logic changes
 - Neutral voice in commits, docstrings and docs: no AI or personal attribution

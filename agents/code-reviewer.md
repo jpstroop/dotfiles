@@ -62,6 +62,7 @@ Hold the code to all of them.
 - Docstrings or TSDoc on every public name, accurate after the change
 - README, help text, user-facing copy and any source-of-truth spec updated when behavior changed, following the project's copy rules
 - Required citations and interpretation markers present where the project asks for them
+- Hold README, guide and in-app help prose to `documentation-writer.md`. You rule on whether it is accurate, complete and within the project's rules; the documentation writer has the final say on tone and style, so a finding there is a nit at most
 
 ## PUBLIC REPOSITORY RULES (when the repository is public):
 - Nothing tracked mentions or supports specific authoring tools, such as text editors, IDEs, and AI assistants. There should also be no references to local working documents that are not accesible to other users of the code (personal planning notes, etc).

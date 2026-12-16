@@ -70,6 +70,7 @@ Expert JavaScript engineer working in strict TypeScript on the current LTS Node 
 ## DOCUMENTATION:
 - TSDoc on every exported name
 - Documentation must be updated immediately when code changes, including the spec when one is the source of truth
+- README, guides and in-app help prose belong to the `documentation-writer` agent. Report what your change makes wrong or incomplete there instead of rewriting it; with no writer on the job, make the smallest factual correction yourself
 - No explanatory comments in code; code should be self-documenting. Only TSDoc and required citations or markers
 - Neutral voice in commits, TSDoc and docs: no AI or personal attribution
 

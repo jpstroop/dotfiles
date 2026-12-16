@@ -27,10 +27,11 @@ iterm2/
   jstroop.json         # iTerm2 profile (symlinked to ~/Library/.../DynamicProfiles/)
 agents/                # Claude Code subagents (each file symlinked into ~/.claude/agents/, writable)
   code-reviewer.md
+  documentation-writer.md
   javascript-engineer.md
   python-engineer.md
 workflows/             # Claude Code user workflows (each file symlinked into ~/.claude/workflows/, writable)
-  ticket-loop.js       # Engineer writes, code-reviewer approves, one PR per ticket
+  ticket-loop.js       # Engineer and documentation writer write, code-reviewer approves, one PR per ticket
   merge_pr.sh          # Helper the lead runs after approval: zsh merge_pr.sh <repo> <pr> <dir>
 export.sh              # Export sensitive keys and secrets to an encrypted bundle
 import.sh              # Import an encrypted bundle from export.sh
