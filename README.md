@@ -32,7 +32,11 @@ agents/                # Claude Code subagents (each file symlinked into ~/.clau
   python-engineer.md
 workflows/             # Claude Code user workflows (each file symlinked into ~/.claude/workflows/, writable)
   ticket-loop.js       # Engineer and documentation writer write, code-reviewer approves, one PR per ticket
-  merge_pr.sh          # Helper the lead runs after approval: zsh merge_pr.sh <repo> <pr> <dir>
+  merge_pr.sh          # Helper the lead runs after approval: zsh merge_pr.sh [--no-ci] <repo> <pr> <dir>
+tests/                 # Tests for workflows/; not linked or deployed
+  merge_pr.test.mjs
+  ticket-loop.test.mjs
+  stand-ins/           # gh and sleep commands the merge script's tests run instead of the real ones
 export.sh              # Export sensitive keys and secrets to an encrypted bundle
 import.sh              # Import an encrypted bundle from export.sh
 ```
@@ -203,6 +207,12 @@ deployed copy. The install script makes deployed files read-only, so accidental
 edits are less likely. The exception is `agents/` and `workflows/`: they stay
 writable, so edits made through `~/.claude/agents/` or `~/.claude/workflows/`
 land in `~/dotfiles`; commit those from there.
+
+Run the tests for `workflows/` from the repo root (Node 22.7 or later, no dependencies):
+
+```sh
+node --test
+```
 
 ## Adding new scripts
 
