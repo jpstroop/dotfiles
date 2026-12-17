@@ -22,6 +22,36 @@ export const meta = {
 
 const isNumber = (value) => Number.isInteger(value) && value > 0
 const isText = (value) => typeof value === 'string' && value !== ''
+const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** Says what in value doesn't match the schema, one of those below; at is the path to value. */
+function mismatches(schema, value, at) {
+  if (schema.enum) return schema.enum.includes(value) ? [] : [`${at} must be ${schema.enum.join(' or ')}`]
+  switch (schema.type) {
+    case 'string':
+      return typeof value === 'string' ? [] : [`${at} must be text`]
+    case 'integer':
+      return Number.isInteger(value) && value >= schema.minimum ? [] : [`${at} must be a whole number, ${schema.minimum} or above`]
+    case 'array':
+      return Array.isArray(value) ? value.flatMap((item, i) => mismatches(schema.items, item, `${at}[${i}]`)) : [`${at} must be a list`]
+    case 'object':
+      if (!isRecord(value)) return [`${at} must be an object`]
+      return Object.entries(schema.properties).flatMap(([name, property]) => {
+        if (value[name] !== undefined) return mismatches(property, value[name], `${at}.${name}`)
+        return schema.required.includes(name) ? [`${at}.${name} is missing`] : []
+      })
+    default:
+      throw new Error(`No check for the schema type ${schema.type}`)
+  }
+}
+
+function entryProblems(entry, at) {
+  const problems = mismatches(HISTORY_ENTRY, entry, at)
+  if (problems.length) return problems
+  if (entry.round === 0 && entry.findings.length) return [`${at} is round 0, before any review, but has findings`]
+  if (entry.round > 0 && !entry.findings.length) return [`${at} is round ${entry.round} but has no findings`]
+  return []
+}
 
 function checkArgs(a) {
   const problems = []
@@ -47,15 +77,14 @@ function checkArgs(a) {
         else if (t.history != null && !Array.isArray(t.history)) problems.push(`${name}#${t.number} has a history that isn't a list`)
         else if (t.pr && !t.branch) problems.push(`${name}#${t.number} has a pr without its branch`)
         else if (!t.pr && (t.branch || t.history?.length)) problems.push(`${name}#${t.number} has a branch or history without its pr`)
+        else
+          (t.history ?? []).forEach((entry, i) =>
+            problems.push(...entryProblems(entry, `history[${i}]`).map((problem) => `${name}#${t.number}: ${problem}`)),
+          )
       }
   }
   if (problems.length) throw new Error(`Bad arguments: ${problems.join('; ')}`)
 }
-
-checkArgs(args)
-
-const MAX_ROUNDS = args.maxRounds ?? 3
-const OWNER = 'jpstroop'
 
 const DOCS_NEEDED = {
   type: 'array',
@@ -104,25 +133,27 @@ const DOCS_PR_SCHEMA = {
   required: ['pr', 'branch', 'summary', 'questions'],
 }
 
+const FINDINGS = {
+  type: 'array',
+  items: {
+    type: 'object',
+    properties: {
+      severity: { type: 'string', enum: ['blocking', 'should-fix', 'nit'] },
+      area: { type: 'string', enum: ['code', 'docs'] },
+      location: { type: 'string' },
+      problem: { type: 'string' },
+      fix: { type: 'string' },
+    },
+    required: ['severity', 'area', 'location', 'problem', 'fix'],
+  },
+}
+
 const VERDICT_SCHEMA = {
   type: 'object',
   properties: {
     verdict: { type: 'string', enum: ['APPROVE', 'CHANGES_REQUESTED'] },
     summary: { type: 'string' },
-    findings: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          severity: { type: 'string', enum: ['blocking', 'should-fix', 'nit'] },
-          area: { type: 'string', enum: ['code', 'docs'] },
-          location: { type: 'string' },
-          problem: { type: 'string' },
-          fix: { type: 'string' },
-        },
-        required: ['severity', 'area', 'location', 'problem', 'fix'],
-      },
-    },
+    findings: FINDINGS,
   },
   required: ['verdict', 'summary', 'findings'],
 }
@@ -147,6 +178,25 @@ const DOCS_SCHEMA = {
   properties: { summary: { type: 'string' }, rebuttals: REBUTTALS, questions: QUESTIONS },
   required: ['summary', 'rebuttals', 'questions'],
 }
+
+/** One entry of a result's history. Round 0 holds only the documents to update before the first review. */
+const HISTORY_ENTRY = {
+  type: 'object',
+  properties: {
+    round: { type: 'integer', minimum: 0 },
+    findings: FINDINGS,
+    rebuttals: REBUTTALS,
+    docs: DOCS_NEEDED,
+    fixed: { type: 'boolean', enum: [true] },
+    documented: { type: 'boolean', enum: [true] },
+  },
+  required: ['round', 'findings', 'rebuttals'],
+}
+
+checkArgs(args)
+
+const MAX_ROUNDS = args.maxRounds ?? 3
+const OWNER = 'jpstroop'
 
 const rules = (t) => `Process (strict):
 - Read the ticket and its comments with gh. A comment from the lint work may list exemptions in eslint.config.js that this ticket should remove; remove them.

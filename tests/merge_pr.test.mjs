@@ -268,6 +268,42 @@ test("refuses a pull request that isn't open or doesn't merge into main", (t) =>
   refused(stacked, stacked.run(), /merges into other, not main/);
 });
 
+const MERGE_COMMIT = "abcdef1".padEnd(40, "0");
+
+function alreadyMerged(box, result, commit) {
+  equal(result.status, 3, result.text);
+  match(result.text, /ALREADY MERGED: demo#7 was merged before this run/);
+  match(result.text, commit);
+  doesNotMatch(result.text, /NOT MERGED/);
+  deepEqual(box.calls("pr merge"), []);
+  deepEqual(box.calls("issue comment"), []);
+  deepEqual(box.branches(), ["main", "topic"]);
+  equal(box.git("branch", "--show-current"), "topic");
+  equal(box.git("rev-parse", "main"), box.git("rev-parse", "topic~1"));
+}
+
+test("says a pull request was already merged, and leaves everything alone", (t) => {
+  const merged = { state: "MERGED", mergeCommit: { oid: MERGE_COMMIT } };
+  for (const more of [{}, { body: "" }, { commits: [] }, { baseRefName: "other" }]) {
+    const box = setUp(t, { details: { ...merged, ...more } });
+    alreadyMerged(box, box.run(), /as abcdef1;/);
+    deepEqual(box.calls("pr checks"), []);
+  }
+});
+
+test("says so when someone else merges the pull request during the wait", (t) => {
+  const laterDetails = { state: "MERGED", mergeCommit: { oid: MERGE_COMMIT } };
+  const box = setUp(t, { checks: [PENDING, PASSED], laterDetails });
+  alreadyMerged(box, box.run(), /as abcdef1;/);
+});
+
+test("says a pull request was already merged even when its merge commit can't be read", (t) => {
+  for (const mergeCommit of [null, {}, { oid: "" }]) {
+    const box = setUp(t, { details: { state: "MERGED", mergeCommit } });
+    alreadyMerged(box, box.run(), /couldn't read the merge commit/);
+  }
+});
+
 test("4: refuses bad arguments and folders before asking GitHub anything", (t) => {
   const box = setUp(t);
   const plain = join(box.root, "plain");
