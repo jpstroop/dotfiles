@@ -52,7 +52,7 @@ async function run(args, answers = []) {
     return next;
   };
   const parallel = (thunks) => Promise.all(thunks.map((thunk) => thunk().catch(() => null)));
-  const results = await body(args, agent, parallel, (text) => logs.push(text));
+  const results = JSON.parse(JSON.stringify(await body(args, agent, parallel, (text) => logs.push(text))));
   equal(left.length, 0, `${left.length} answers never asked for`);
   return { results, result: results[0], calls, logs, labels: calls.map((call) => call.label) };
 }
@@ -322,6 +322,55 @@ test("13: bad arguments stop the run before any agent starts", async () => {
     [{ ...argsFor(), repos: [demo, { ...demo, repo: "Demo" }] }, /Demo is listed twice/],
   ];
   for (const [args, reason] of cases) await rejects(run(args), reason);
+});
+
+test("13: a malformed history entry is named by repo, ticket and place", async () => {
+  const good = { round: 1, findings: [finding()], rebuttals: [] };
+  const without = (name) => ({ ...good, [name]: undefined });
+  const withFinding = (more) => ({ ...good, findings: [finding(), { ...finding(), ...more }] });
+  const cases = [
+    [null, " must be an object"],
+    ["round 2", " must be an object"],
+    [[], " must be an object"],
+    [without("round"), ".round is missing"],
+    [without("findings"), ".findings is missing"],
+    [without("rebuttals"), ".rebuttals is missing"],
+    [{ ...good, round: "1" }, ".round must be a whole number, 0 or above"],
+    [{ ...good, round: 1.5 }, ".round must be a whole number, 0 or above"],
+    [{ ...good, round: -1 }, ".round must be a whole number, 0 or above"],
+    [{ ...good, findings: {} }, ".findings must be a list"],
+    [{ ...good, findings: ["It breaks"] }, ".findings[0] must be an object"],
+    [withFinding({ severity: "major" }), ".findings[1].severity must be blocking or should-fix or nit"],
+    [withFinding({ area: undefined }), ".findings[1].area is missing"],
+    [withFinding({ fix: 5 }), ".findings[1].fix must be text"],
+    [{ ...good, rebuttals: "none" }, ".rebuttals must be a list"],
+    [{ ...good, rebuttals: [{ finding: "1" }] }, ".rebuttals[0].evidence is missing"],
+    [{ ...good, docs: null }, ".docs must be a list"],
+    [{ ...good, docs: ["README.md"] }, ".docs[0] must be an object"],
+    [{ ...good, fixed: "yes" }, ".fixed must be true"],
+    [{ ...good, documented: 1 }, ".documented must be true"],
+    [{ ...good, findings: [] }, " is round 1 but has no findings"],
+    [{ ...good, round: 0 }, " is round 0, before any review, but has findings"],
+  ];
+  for (const [entry, problem] of cases) {
+    const args = argsFor({ pr: 7, branch: "topic", history: [good, entry] });
+    await rejects(run(args), { message: `Bad arguments: demo#5: history[1]${problem}` });
+  }
+});
+
+test("13: every problem in a history is reported at once", async () => {
+  const history = [{ round: 0, findings: [] }, 5];
+  await rejects(run(argsFor({ pr: 7, branch: "topic", history })), {
+    message: "Bad arguments: demo#5: history[0].rebuttals is missing; demo#5: history[1] must be an object",
+  });
+});
+
+test("13: a history with empty words, as an agent may leave them, is still good", async () => {
+  const blank = { severity: "nit", area: "code", location: "", problem: "", fix: "" };
+  const { result } = await run(argsFor(), [OPENED, changes(blank), null]);
+  const next = await run(resume(result), [{ ...FIXED, rebuttals: [{ finding: "", evidence: "" }] }, null]);
+  const last = await run(resume(next.result), [APPROVED]);
+  equal(last.result.approved, true);
 });
 
 test("13: arguments no longer used are ignored", async () => {
