@@ -41,7 +41,7 @@ function merge() {
 
 switch (command) {
   case "pr view":
-    if (option("--json").includes("mergeCommit")) {
+    if (!option("--json").includes("title")) {
       const [next, ...later] = state.mergedViews ?? [];
       if (next) writeFileSync(statePath, JSON.stringify({ ...state, mergedViews: later }));
       answer(next ?? { out: state.merged ?? { state: "OPEN", mergeCommit: null } });

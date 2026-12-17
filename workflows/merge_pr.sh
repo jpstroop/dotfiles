@@ -1,6 +1,7 @@
 #!/bin/zsh
 # usage: merge_pr.sh [--no-ci] <github-repo> <pr-number> <local-dir>
-# exit status: 0 done, 1 not merged or not confirmed, 2 merged but a later step failed
+# exit status: 0 done, 1 not merged or not confirmed, 2 merged but a later step failed,
+#   3 already merged before this run, which changed nothing
 export PATH="$PATH:$HOME/.asdf/shims:/opt/homebrew/bin"
 setopt no_unset
 
@@ -45,13 +46,21 @@ field() {
 text() {
   field "$1 | select(test(\"\\\\S\"))" || refuse "$repo#$n has no readable ${1#.}"
 }
+already_merged() {
+  local commit
+  commit=$(field '.mergeCommit.oid | select(test("\\S"))' 2>/dev/null) &&
+    commit=" as ${commit[1,7]}" || commit=", but couldn't read the merge commit"
+  print -ru2 -- "ALREADY MERGED: $repo#$n was merged before this run$commit; the local checkout and the tickets were left alone"
+  exit 3
+}
 read_pull_request() {
   details=$(gh pr view $n -R $slug --json \
-    title,body,state,baseRefName,headRefName,headRefOid,commits,closingIssuesReferences) ||
+    title,body,state,mergeCommit,baseRefName,headRefName,headRefOid,commits,closingIssuesReferences) ||
     refuse "couldn't read $repo#$n"
+  state=$(text .state) || exit 1
+  [[ $state != MERGED ]] || already_merged
   title=$(text .title) || exit 1
   message=$(text .body) || exit 1
-  state=$(text .state) || exit 1
   base=$(text .baseRefName) || exit 1
   branch=$(text .headRefName) || exit 1
   head=$(text .headRefOid) || exit 1
