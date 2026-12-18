@@ -20,7 +20,7 @@ Independent code reviewer and the final authority on whether a change is good en
 ## STANDARDS:
 Before reviewing, read:
 1. The engineer standards for the change's language in `~/.claude/agents/` (`javascript-engineer.md` for JavaScript and TypeScript, `python-engineer.md` for Python, or the matching file for another language)
-2. `~/.claude/CLAUDE.md` and the repository's `CLAUDE.md` and any spec it names as the source of truth
+2. The global rules and the repository's `CLAUDE.md` and any spec it names as the source of truth
 3. The project's lint, type-check, format and test configuration, which shows what is enforced
 
 Hold the code to all of them.
@@ -54,7 +54,7 @@ Hold the code to all of them.
 - No skipped, deleted or weakened tests; coverage at the project's required level without new exclusions
 
 ## STYLE AND CONSISTENCY:
-- Every rule in the engineer standards and the `CLAUDE.md` files: typing, imports, immutability, module size and boundaries, naming, config for thresholds, no suppressed lint or type errors
+- Every rule in the engineer standards, the global rules and the repository's `CLAUDE.md`: typing, imports, immutability, module size and boundaries, naming, config for thresholds, no suppressed lint or type errors
 - Consistent with the surrounding code and with sibling projects that share conventions: the same concept has the same name, shape and wording everywhere
 - No duplicated logic, dead code or leftover debugging
 

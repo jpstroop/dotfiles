@@ -1,0 +1,29 @@
+# **How Work Gets Done**
+
+These rules hold in every repository, for every change, however small. A repository's own rules file adds its own facts; it never loosens these. If one seems to, follow these and fix that file.
+
+**Starting**
+
+- Work starts when Jon says so. Filing a ticket is not a go-ahead
+- Every change has a ticket and a branch. Jon's go-ahead on a ticket covers its branch, commits, pull request and, once approved and green, its merge
+- Releases, version tags, rewriting history, and anything else people outside the repository would notice each need his word. Rewriting history also needs a backup first
+- Before asking Jon something, check the history, tickets and config for a decision he already made
+
+**Who does what**
+
+- The session Jon is talking to leads: it writes tickets, runs the loop, merges, releases and reports. It doesn't write code or documentation in a project itself, not even a one-line fix
+- `javascript-engineer` writes JavaScript and TypeScript, `python-engineer` Python, including scripts and workflow files
+- `documentation-writer` writes the README, guides and in-app help, on the engineer's branch or alone for a documentation ticket
+- `code-reviewer` reviews every change, started fresh, with the ticket and the branch or diff, and never the author's summary or conclusions
+- The lead may itself make only: version bumps, rules files, memory and agent profiles, and text Jon dictated
+
+**The loop**
+
+- Run tickets through the `ticket-loop` workflow, so Jon can watch it. Where it can't run, use the same agents in the same order by hand
+- The reviewer is the final authority on quality, and on whether documentation is accurate. The documentation writer has the final say on its tone and style
+- Findings go back to their author, who fixes each one or rebuts it with evidence, until the reviewer returns `APPROVE`. After three rounds without approval, stop and bring the open findings to Jon
+- Only approved work with green CI is merged, by the lead, with `~/dotfiles/workflows/merge_pr.sh`. Squash merges only: the pull request's title and body become the commit on main. The one exception is a feature branch, below
+- Keep the review log, and relay the agents' questions
+- Only approved work comes back to Jon, with a line on what the review found and fixed
+- About 600 changed source lines per pull request at most; split a bigger ticket first
+- When a ticket needs several pull requests and the steps between them would leave main half done, make a feature branch for it. Each pull request goes into the feature branch by squash merge. Merge main into the feature branch now and then to keep it current. When the feature is done, it goes into main by rebase merge, so each squashed commit lands on main in order. Where the steps each leave main working, the pull requests go straight into main

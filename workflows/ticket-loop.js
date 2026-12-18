@@ -1,6 +1,6 @@
 export const meta = {
   name: 'ticket-loop',
-  description: 'Engineer writes each ticket, the documentation writer updates its docs, an independent reviewer approves both, then the lead merges; one ticket per repo per run, repos side by side',
+  description: 'Engineer writes each ticket, the documentation writer updates its docs, an independent reviewer approves both, then the lead merges; one ticket per repo per run, repos side by side. A ticket\'s base names the feature branch its pull request goes into (main when left out): use one when a ticket needs several pull requests and the steps between them would leave main half done',
   whenToUse: 'Working through GitHub issues one pull request per ticket, with javascript-engineer writing the code, documentation-writer the docs, and code-reviewer approving before any merge',
   phases: [
     { title: 'Write', detail: 'javascript-engineer implements the ticket and opens a PR' },

@@ -190,11 +190,12 @@ mkdir -p "$HOME/Library/Application Support/iTerm2/DynamicProfiles"
 ln -sfn "$DOTFILES_DIR/iterm2/jstroop.json" "$HOME/Library/Application Support/iTerm2/DynamicProfiles/jstroop.json"
 ok 'iTerm2 profile symlinked'
 
-# 17. Symlink Claude Code agents and workflows (left writable, unlike the dotfiles in step 19)
-info 'Symlinking Claude Code agents and workflows...'
+# 17. Symlink Claude Code agents, workflows and rules (left writable, unlike the dotfiles in step 19)
+info 'Symlinking Claude Code agents, workflows and rules...'
 link_claude_files agents
 link_claude_files workflows
-ok 'Claude Code agents and workflows symlinked'
+link_claude_files rules
+ok 'Claude Code agents, workflows and rules symlinked'
 
 # 18. Apply macOS customizations
 "$DOTFILES_DIR/macos.sh"
