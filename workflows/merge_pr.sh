@@ -132,7 +132,7 @@ already_merged() {
 }
 read_pull_request() {
   details=$(gh pr view $n -R $slug --json \
-    title,body,state,mergeCommit,baseRefName,baseRefOid,headRefName,headRefOid,commits,closingIssuesReferences) ||
+    title,body,state,mergeCommit,baseRefName,headRefName,headRefOid,commits,closingIssuesReferences) ||
     refuse "couldn't read $repo#$n"
   state=$(text .state) || exit 1
   [[ $state != MERGED ]] || already_merged
@@ -141,9 +141,6 @@ read_pull_request() {
   base=$(text .baseRefName) || exit 1
   branch=$(text .headRefName) || exit 1
   head=$(text .headRefOid) || exit 1
-  if (( rebase )); then
-    before=$(text .baseRefOid) || exit 1
-  fi
   commits=$(field '.commits[] | "- \(.oid[0:7]) \(.messageHeadline)"') ||
     refuse "couldn't read the commits of $repo#$n"
   pushed=(${(f)"$(field '.commits[].oid')"} $head)
@@ -210,6 +207,8 @@ read_pull_request
 [[ $head == $checked ]] || refuse "$repo#$n has new commits since the checks were read; run again"
 
 if (( rebase )); then
+  before=$(gh api repos/$slug/git/ref/heads/main | jq -er '.object.sha | select(test("^[0-9a-f]{40}$"))' 2>/dev/null) ||
+    refuse "couldn't read the commit main is on"
   gh pr merge $n -R $slug --rebase --delete-branch --match-head-commit $head
 else
   gh pr merge $n -R $slug --squash --delete-branch --match-head-commit $head \
@@ -252,7 +251,8 @@ else
 fi
 
 if (( rebase )); then
-  landed=$(local_git log --reverse --format='%H - %h %s' "$before..$sha" 2>/dev/null)
+  landed=$(local_git merge-base --is-ancestor $before $sha 2>/dev/null &&
+    local_git log --reverse --format='%H - %h %s' "$before..$sha" 2>/dev/null)
   outcome="Done in #$n, rebase-merged to main, not yet released. Commits now on main:
 
 $(cut -d' ' -f2- <<< "$landed")"

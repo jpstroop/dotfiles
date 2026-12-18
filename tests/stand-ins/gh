@@ -8,7 +8,7 @@ import { join } from "node:path";
 const statePath = join(process.env.STAND_IN_DIR, "state.json");
 const state = JSON.parse(readFileSync(statePath, "utf8"));
 const args = process.argv.slice(2);
-const command = args.slice(0, 2).join(" ");
+const command = args[1]?.startsWith("repos/") ? args.join(" ") : args.slice(0, 2).join(" ");
 const option = (name) => {
   const at = args.indexOf(name);
   return at < 0 ? undefined : args[at + 1];
@@ -89,6 +89,9 @@ switch (command) {
     break;
   case "repo view":
     answer(state.repoView ?? { out: { rebaseMergeAllowed: true } });
+    break;
+  case "api repos/jpstroop/demo/git/ref/heads/main":
+    answer(state.mainRef ?? { out: { object: { sha: git("rev-parse", "main") } } });
     break;
   case "api -X":
     if (state.updateError) answer(state.updateError);

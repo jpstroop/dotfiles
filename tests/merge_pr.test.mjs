@@ -79,7 +79,6 @@ function setUp(t, changes = {}, { base = "main" } = {}) {
       body: "It was needed.\n\nPart of #5 is in an earlier one.\n\nCloses #5.",
       state: "OPEN",
       baseRefName: base,
-      baseRefOid: baseTip,
       headRefName: "topic",
       headRefOid: head,
       commits: [{ oid: head, messageHeadline: "Do the work" }],
@@ -632,7 +631,6 @@ function featureIntoMain(t, changes = {}) {
     title: "Land the feature",
     headRefName: "feature",
     headRefOid: last,
-    baseRefOid: main,
     commits: [
       { oid: first, messageHeadline: "First part (#8)" },
       { oid: merge, messageHeadline: "Merge branch 'main' into feature" },
@@ -666,7 +664,31 @@ test("rebases a feature branch onto main, and lists every commit that landed", (
       `- ${short(box.main)} Elsewhere (#9)\n- ${short(box.earlier)} Earlier part (#3)`,
   );
   deepEqual(box.calls("repo").map((words) => words.slice(0, 2)), [["repo", "view"]]);
-  deepEqual(box.calls("api"), []);
+  deepEqual(
+    box.calls("").map((words) => words.slice(0, 2).join(" ")).slice(-5, -2),
+    ["pr view", "api repos/jpstroop/demo/git/ref/heads/main", "pr merge"],
+  );
+});
+
+test("lists only the feature's commits when main moved after the feature branch was last pushed", (t) => {
+  const box = featureIntoMain(t);
+  box.git("switch", "-q", "main");
+  const other = box.commit("o", "Other ticket (#11)\n\nCloses #6.");
+  box.git("push", "-q", "origin", "main");
+  box.git("switch", "-q", "feature");
+  const { status, text } = box.rebase();
+  equal(status, 0, text);
+  const landed = box.remoteGit("log", "--reverse", "--format=%h %s", `${other}..main`).split("\n");
+  deepEqual(
+    landed.map((line) => line.slice(8)),
+    ["First part (#8)", "Last part (#10)"],
+  );
+  equal(
+    commentOf(box).split("\n\nEarlier")[0],
+    `Done in #7, rebase-merged to main, not yet released. Commits now on main:\n\n` +
+      landed.map((line) => `- ${line}`).join("\n"),
+  );
+  doesNotMatch(commentOf(box), /Other ticket/);
 });
 
 test("--base main with --rebase is the same as --rebase alone", (t) => {
@@ -702,14 +724,33 @@ test("says why when GitHub refuses the rebase merge itself", (t) => {
   deepEqual(box.calls("issue comment"), []);
 });
 
-test("a rebase needs main's commit as the pull request saw it", (t) => {
-  const box = featureIntoMain(t, { details: { baseRefOid: "" } });
-  refused(box, box.rebase(), /no readable baseRefOid/);
+test("a rebase needs the commit main is on just before merging", (t) => {
+  const cases = [
+    { error: "gh: Not Found (HTTP 404)\n", status: 1 },
+    { out: "{}" },
+    { out: "nonsense" },
+    { out: { object: { sha: "abc1234" } } },
+  ];
+  for (const mainRef of cases) {
+    const box = featureIntoMain(t, { mainRef });
+    refused(box, box.rebase(), /NOT MERGED: couldn't read the commit main is on/);
+  }
 });
 
-test("a squash merge doesn't need main's commit", (t) => {
-  const box = setUp(t, { details: { baseRefOid: null } });
+test("a squash merge doesn't read the commit main is on", (t) => {
+  const box = setUp(t, { mainRef: { error: "gh: Not Found (HTTP 404)\n", status: 1 } });
   equal(box.run().status, 0);
+  deepEqual(box.calls("api"), []);
+});
+
+test("a rebase that didn't land on the commit main was on comments on no ticket", (t) => {
+  const box = featureIntoMain(t);
+  const state = join(box.root, "state.json");
+  const sha = box.git("rev-parse", "feature~1^1");
+  writeFileSync(state, JSON.stringify({ ...JSON.parse(readFileSync(state, "utf8")), mainRef: { out: { object: { sha } } } }));
+  const result = box.rebase();
+  mergedButNot(result, /couldn't list the commits demo#7 put on main; no ticket was commented on/);
+  deepEqual(box.calls("issue comment"), []);
 });
 
 test("a rebase whose commits can't be listed comments on no ticket", (t) => {
