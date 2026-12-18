@@ -32,7 +32,8 @@ agents/                # Claude Code subagents (each file symlinked into ~/.clau
   python-engineer.md
 workflows/             # Claude Code user workflows (each file symlinked into ~/.claude/workflows/, writable)
   ticket-loop.js       # Engineer and documentation writer write, code-reviewer approves, one PR per ticket
-  merge_pr.sh          # Helper the lead runs after approval: zsh merge_pr.sh [--no-ci] <repo> <pr> <dir>
+  merge_pr.sh          # Helper the lead runs after approval: zsh merge_pr.sh [--no-ci] [--base <branch> | --rebase] <repo> <pr> <dir>
+                       # or, to merge main into a feature branch: zsh merge_pr.sh --update <feature-branch> <repo> <dir>
 tests/                 # Tests for workflows/; not linked or deployed
   merge_pr.test.mjs
   ticket-loop.test.mjs
