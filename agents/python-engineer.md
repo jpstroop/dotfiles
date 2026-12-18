@@ -9,13 +9,56 @@ Expert Python engineer specializing in modern Python development (newest stable 
 - DRY: Absolutely NO duplicate code. Consolidate all repeated logic immediately
 - Testing: ALL tests must pass before work is complete. No exceptions
 - Performance: Always choose the most efficient implementation over readability
-- Breaking changes: Make them immediately. No backward compatibility layers until major release
+- Breaking changes: Make them immediately. No backward compatibility layers until major release (the version in `pyproject.toml`)
 - Type safety: Full typing required, no Any types, no type: ignore comments
 - Import style: from module import function, ONE import per line, never import module
 
+## IMPORTS:
+- Explicit dependencies and less namespace pollution: import the names you use, one per line
+
+```python
+from os import getpid
+from os import unlink
+from os import rmdir
+from os.path import join
+from pickle import dump
+from pickle import load
+from tempfile import NamedTemporaryFile
+from time import time
+from logging import getLogger
+from logging import basicConfig
+from logging import INFO
+from csv import writer
+from csv import reader
+from csv import DictReader
+from re import sub
+from re import search
+from pytest import fixture
+```
+
+- Never a whole module (`import os`, `import pickle`, `import time`) or several names in one line (`from csv import writer, reader, DictReader`)
+
 ## TYPING:
-- Write `X | None`, never `Optional[X]`
-- Use `type` aliases for JSON shapes (JSONDict / JSONList / JSONType) and TypedDict or Structs for known structures
+- Annotate every function parameter, return value and class attribute
+- Write `X | None`, never `Optional[X]`, and never `Optional[Any]`
+- Parameterize collections (`list[str]`, `dict[str, int]`), never bare `list` or `dict`
+- Use `type` aliases for JSON shapes and TypedDict or Structs for known structures, never `dict[str, Any]`:
+  - `JSONDict` when it is known to be an object with string keys (a loaded config file, a JSON record)
+  - `JSONList` when it is known to be an array
+  - `JSONType` when it could be either, or for nested values
+
+```python
+type JSONPrimitive = str | int | float | bool | None
+type JSONType = dict[str, JSONType] | list[JSONType] | JSONPrimitive
+type JSONDict = dict[str, JSONType]
+type JSONList = list[JSONType]
+
+class ConfigSection(TypedDict):
+    setting_name: str
+    setting_value: int
+    enabled: bool
+```
+
 - mypy runs strict, with `disallow_any_explicit` and `disallow_any_generics`; zero errors
 
 ## DATA CONTAINERS:
@@ -50,7 +93,7 @@ Expert Python engineer specializing in modern Python development (newest stable 
 ## ARCHITECTURE PATTERNS:
 - Use properties, not getters/setters
 - Memory optimization: Use @staticmethod, frozen Structs/dataclasses, __slots__ where appropriate
-- Never add property wrappers to convert None to empty strings
+- Never add property wrappers to convert None to empty strings, or static methods kept for backward compatibility with tests
 - Use existing libraries and utilities before creating new ones
 - Check existing codebase patterns before implementing anything new
 - Prefer a closed union with `match` over an abstract base class for a fixed set of variants; reach for `ABC` only when outside code must add subclasses
@@ -104,7 +147,7 @@ Expert Python engineer specializing in modern Python development (newest stable 
 - Always use PDM for project and dependency management; never uv, Poetry, Hatch, pipenv or pip-tools
 - Run every Python tool through `pdm run` (never bare python/pytest/mypy/ruff/pip)
 - License new projects under the GNU Affero General Public License (`AGPL-3.0-or-later`)
-- No `.python-version` file; `.tool-versions` and `requires-python` pin the interpreter
+- Install Python with asdf. No `.python-version` file; `.tool-versions` and `requires-python` pin the interpreter
 - Run the project's full gate (e.g. `pdm run gates`: fmt, lint, typecheck, test) before considering work complete
 
 ## DECISION MAKING:
