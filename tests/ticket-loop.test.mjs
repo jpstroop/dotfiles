@@ -113,6 +113,7 @@ test("9: an engineer who dies before opening anything still leaves a full result
     const { result } = await run(argsFor(), [death]);
     deepEqual(Object.keys(result).sort(), [
       "approved",
+      "base",
       "branch",
       "dir",
       "failed",
@@ -248,6 +249,42 @@ test("10: one of a series ends Part of the ticket, for every agent", async () =>
   match(docs.calls[0].prompt, /one of a series/);
 });
 
+test("14: a ticket goes into main unless it names a feature branch", async () => {
+  const answers = [{ ...OPENED, docs: [README] }, DOCUMENTED, changes(finding()), FIXED, APPROVED];
+  const plain = await run(argsFor(), answers);
+  const [write, docs, review] = plain.calls.map((call) => call.prompt);
+  match(write, /Start from an up-to-date main on a new branch \(git switch main && git pull --ff-only && git switch -c <short-name>\)\./);
+  match(write, /open a PR with gh pr create: /);
+  match(write, /\(squash merges make them the commit on main\)/);
+  match(docs, /git diff main\.\.\.HEAD/);
+  for (const prompt of [write, docs, review]) doesNotMatch(prompt, /feature branch|--base/);
+  equal(plain.result.base, "main");
+
+  const named = await run(argsFor({ base: "main" }), answers);
+  deepEqual(
+    named.calls.map((call) => call.prompt),
+    plain.calls.map((call) => call.prompt),
+  );
+  equal(named.result.base, "main");
+});
+
+test("14: a ticket on a feature branch branches from it, opens into it, and is reviewed against it", async () => {
+  const answers = [{ ...OPENED, docs: [README] }, DOCUMENTED, changes(finding("blocking", "docs")), DOCUMENTED, APPROVED];
+  const { calls, result } = await run(argsFor({ base: "feature/fences" }), answers);
+  const [write, docs, review, docsFix] = calls.map((call) => call.prompt);
+  match(write, /up-to-date feature\/fences, the feature branch[\s\S]*\(git fetch origin && git switch feature\/fences && git pull --ff-only && git switch -c <short-name>\)/);
+  match(write, /open a PR into feature\/fences with gh pr create --base feature\/fences: /);
+  match(write, /\(squash merges make them the commit on feature\/fences\)/);
+  doesNotMatch(write, /up-to-date main|commit on main/);
+  for (const prompt of [docs, docsFix]) match(prompt, /git diff feature\/fences\.\.\.HEAD/);
+  match(review, /merges into the feature branch feature\/fences, not main; review its diff against feature\/fences\./);
+  equal(result.base, "feature/fences");
+
+  const opened = { pr: 7, branch: "topic", summary: "Wrote", questions: [] };
+  const alone = await run(argsFor({ base: "feature/fences", docsOnly: true }), [opened, APPROVED]);
+  match(alone.calls[0].prompt, /git switch feature\/fences[\s\S]*git diff feature\/fences\.\.\.HEAD[\s\S]*gh pr create --base feature\/fences/);
+});
+
 test("11: an approval with a finding open counts as changes requested", async () => {
   for (const severity of ["blocking", "should-fix"]) {
     const mixed = { ...APPROVED, findings: [finding(severity)] };
@@ -316,6 +353,7 @@ test("13: bad arguments stop the run before any agent starts", async () => {
     [argsFor({ pr: "7", branch: "topic" }), /demo#5 has a pr that isn't a number above 0/],
     [argsFor({ pr: 0 }), /demo#5 has a pr that isn't a number above 0/],
     [argsFor({ pr: 7, branch: "topic", history: {} }), /demo#5 has a history that isn't a list/],
+    ...["", 5, "-x", "a b", "a;b"].map((base) => [argsFor({ base }), /demo#5 has a base that isn't a branch name/]),
     [{ ...argsFor(), repos: [{ ...demo, tickets: [] }] }, /demo has no tickets/],
     [{ ...argsFor(), repos: [{ ...demo, tickets: undefined }] }, /demo has no tickets/],
     [{ ...argsFor(), repos: [{ ...demo, tickets: [{}] }] }, /ticket without a number/],

@@ -13,16 +13,18 @@ export const meta = {
 // args: {
 //   repos: [{ repo: 'dovetail_designer', dir: '/abs/path', tickets: [{ number: 25, docsOnly?: true, notes?: '...', decisions?: '...',
 //     part?: true,    // one of a series of pull requests on the ticket, and not the last: it ends "Part of #N."; notes say which part
+//     base?: 'name',  // the feature branch the pull request goes into; main when left out
 //     pr?: 43, branch?: 'name', history?: [...] }] }],   // to go on with a PR left open: all three from its last result
 //   maxRounds?: 3,
 //   scratch: '/abs/scratch/dir',
 // }
-// Returns one result per repo: { repo, dir, ticket, pr, branch, approved, failed, split, questions, history, logEntry }.
+// Returns one result per repo: { repo, dir, ticket, base, pr, branch, approved, failed, split, questions, history, logEntry }.
 // failed says what stopped the run, or is null; split holds the pull requests the engineer proposes instead of one, if any.
 
 const isNumber = (value) => Number.isInteger(value) && value > 0
 const isText = (value) => typeof value === 'string' && value !== ''
 const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
+const isBranch = (value) => typeof value === 'string' && /^[A-Za-z0-9._][A-Za-z0-9._/-]*$/.test(value)
 
 /** Says what in value doesn't match the schema, one of those below; at is the path to value. */
 function mismatches(schema, value, at) {
@@ -74,6 +76,7 @@ function checkArgs(a) {
       for (const t of r.tickets) {
         if (!isNumber(t?.number)) problems.push(`${name} has a ticket without a number above 0`)
         else if (t.pr != null && !isNumber(t.pr)) problems.push(`${name}#${t.number} has a pr that isn't a number above 0`)
+        else if (t.base != null && !isBranch(t.base)) problems.push(`${name}#${t.number} has a base that isn't a branch name`)
         else if (t.history != null && !Array.isArray(t.history)) problems.push(`${name}#${t.number} has a history that isn't a list`)
         else if (t.pr && !t.branch) problems.push(`${name}#${t.number} has a pr without its branch`)
         else if (!t.pr && (t.branch || t.history?.length)) problems.push(`${name}#${t.number} has a branch or history without its pr`)
@@ -209,8 +212,11 @@ const rules = (t) => `Process (strict):
 - Leave the prose of the README, guides and in-app Help to the documentation writer, who works on the branch after you. Return each one the change makes wrong or incomplete in docs, with the facts that changed (names, defaults, behavior), and none for a change no reader would notice. TSDoc, --help text, labels and messages are yours, as is any local spec.
 - Re-read your full diff against the ticket and these points before finishing.`
 
-const DOCS_RULES = `Process (strict):
-- Read the ticket and its comments with gh, then the change itself (git diff main...HEAD). Check each fact in the code or by running it, not from the ticket or the engineer's account.
+const baseOf = (t) => t.base ?? 'main'
+const featureOf = (t) => (baseOf(t) === 'main' ? null : t.base)
+
+const docsRules = (t) => `Process (strict):
+- Read the ticket and its comments with gh, then the change itself (git diff ${baseOf(t)}...HEAD). Check each fact in the code or by running it, not from the ticket or the engineer's account.
 - Change only documents and the words of in-app help, with any test that quotes those words. Report anything else that needs changing.
 - Run npm run gates on its own, if the project has it, and check it passed before each commit.
 - Small commits staged by explicit path; each body names the ticket ("Part of #N."). No mentions of AI, Claude, agents, sessions or local docs anywhere; no Co-Authored-By or "Generated with" lines.
@@ -241,12 +247,18 @@ function start(t) {
   const series = t.part
     ? ' This pull request is one of a series on the ticket and not the last: do only its part, leave the ticket open, and say in the body which part it is. It must ship on its own.'
     : ''
-  return `Start from an up-to-date main on a new branch (git switch main && git pull --ff-only && git switch -c <short-name>).${series} ${t.notes ?? ''}`
+  const feature = featureOf(t)
+  const from = feature
+    ? `Start from an up-to-date ${feature}, the feature branch this ticket's pull requests go into, on a new branch (git fetch origin && git switch ${feature} && git pull --ff-only && git switch -c <short-name>).`
+    : 'Start from an up-to-date main on a new branch (git switch main && git pull --ff-only && git switch -c <short-name>).'
+  return `${from}${series} ${t.notes ?? ''}`
 }
 
 function opening(t) {
   const last = t.part ? `Part of #${t.number}.` : `Closes #${t.number}.`
-  return `When done, push the branch and open a PR with gh pr create: the title is a short imperative subject and the body a brief why in the owner's plain voice ending "${last}" (squash merges make them the commit on main).`
+  const feature = featureOf(t)
+  const create = feature ? `a PR into ${feature} with gh pr create --base ${feature}` : 'a PR with gh pr create'
+  return `When done, push the branch and open ${create}: the title is a short imperative subject and the body a brief why in the owner's plain voice ending "${last}" (squash merges make them the commit on ${baseOf(t)}).`
 }
 
 function write({ r, t }) {
@@ -268,7 +280,7 @@ function writeDocs({ r, t }) {
     'the documentation writer',
     `Write the documentation GitHub issue ${OWNER}/${r.repo}#${t.number} asks for, in ${r.dir}. ${start(t)}
 
-${DOCS_RULES}${decided(t)}
+${docsRules(t)}${decided(t)}
 
 ${opening(t)} Return the PR number, the branch, a short summary and any questions.`,
     { label: `Document ${r.repo}#${t.number}`, phase: 'Document', agentType: 'documentation-writer', schema: DOCS_PR_SCHEMA },
@@ -287,7 +299,7 @@ function updateDocs({ r, t, pr, branch }, round, docs, findings) {
 
 ${asked.join('\n\n')}
 
-${DOCS_RULES}${decided(t)}
+${docsRules(t)}${decided(t)}
 
 Push with a normal push when done. If nothing needs changing, commit nothing and say why. Return a short summary, any rebuttals with their evidence, and any questions.`,
     {
@@ -316,9 +328,11 @@ function review({ r, t, pr, history }, round) {
   const series = t.part
     ? ` This pull request is one of a series on the ticket and not the last, so it ends "Part of #${t.number}." and its body says which part it does. Work left for a later pull request isn't a finding; anything that can't ship on its own is.`
     : ''
+  const feature = featureOf(t)
+  const into = feature ? ` It merges into the feature branch ${feature}, not main; review its diff against ${feature}.` : ''
   return ask(
     'the reviewer',
-    `Review pull request ${OWNER}/${r.repo}#${pr} against its ticket, ${OWNER}/${r.repo}#${t.number} (gh issue view ${t.number} --repo ${OWNER}/${r.repo}; gh pr diff ${pr} --repo ${OWNER}/${r.repo}).${series} The repository is ${r.dir}; its local CLAUDE.md holds the project rules. Don't modify that checkout; to run anything, clone under ${args.scratch}/${r.repo}-${pr}-r${round}/ and check out the PR there, and delete the clone when done. Unless the ticket says otherwise, nothing users see may change. Return APPROVE or CHANGES_REQUESTED with verified findings. Nits alone don't block approval; never approve with a blocking or should-fix finding open, and never request changes without a finding. Mark each finding's area: docs for the README, guides and in-app help text, code for everything else. On docs, inaccurate, missing or rule-breaking text can block; the documentation writer decides tone and style, so those are nits at most.${decided(t)}${prior}`,
+    `Review pull request ${OWNER}/${r.repo}#${pr} against its ticket, ${OWNER}/${r.repo}#${t.number} (gh issue view ${t.number} --repo ${OWNER}/${r.repo}; gh pr diff ${pr} --repo ${OWNER}/${r.repo}).${into}${series} The repository is ${r.dir}; its local CLAUDE.md holds the project rules. Don't modify that checkout; to run anything, clone under ${args.scratch}/${r.repo}-${pr}-r${round}/ and check out the PR there, and delete the clone when done. Unless the ticket says otherwise, nothing users see may change. Return APPROVE or CHANGES_REQUESTED with verified findings. Nits alone don't block approval; never approve with a blocking or should-fix finding open, and never request changes without a finding. Mark each finding's area: docs for the README, guides and in-app help text, code for everything else. On docs, inaccurate, missing or rule-breaking text can block; the documentation writer decides tone and style, so those are nits at most.${decided(t)}${prior}`,
     { label: `Review ${r.repo}#${pr} r${round}`, phase: 'Review', agentType: 'code-reviewer', schema: VERDICT_SCHEMA },
   )
 }
@@ -361,7 +375,7 @@ function logEntry({ r, t, pr, rounds, split, questions }, outcome) {
 function finish(run, { approved = false, failed = null, outcome }) {
   const { r, t, pr, branch, split, questions, history } = run
   log(`${r.repo}#${t.number}: ${outcome}`)
-  return { repo: r.repo, dir: r.dir, ticket: t.number, pr, branch, approved, failed, split, questions, history, logEntry: logEntry(run, outcome) }
+  return { repo: r.repo, dir: r.dir, ticket: t.number, base: baseOf(t), pr, branch, approved, failed, split, questions, history, logEntry: logEntry(run, outcome) }
 }
 
 // Answers what is still open in the last history entry, recording each answer there as it arrives.
