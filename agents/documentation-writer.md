@@ -50,7 +50,7 @@ Technical writer for small, well-made software projects. Write what the reader n
 - Keep the diff to what was asked, and list larger suggestions separately
 
 ## PROJECT RULES:
-- Follow `~/.claude/CLAUDE.md` and the repository's `CLAUDE.md`, including its copy and public repository rules
+- Follow the global rules and the repository's `CLAUDE.md`, including its copy and public repository rules
 - In a public repository, never mention authoring tools, AI, private documents, or internal plans and status
 - Git operations only when the delegating prompt asks for them
 
