@@ -40,11 +40,12 @@ for pubkey in "$DOTFILES_DIR"/.ssh/*.pub; do
 done
 ok 'SSH public keys synced'
 
-# 3b. Sync Claude Code agent and workflow symlinks
-info 'Syncing Claude Code agent and workflow symlinks...'
+# 3b. Sync Claude Code agent, workflow and rule symlinks
+info 'Syncing Claude Code agent, workflow and rule symlinks...'
 link_claude_files agents
 link_claude_files workflows
-ok 'Claude Code agents and workflows synced'
+link_claude_files rules
+ok 'Claude Code agents, workflows and rules synced'
 
 # 4. Install any new asdf tool versions
 info 'Syncing asdf tool versions from ~/.tool-versions...'
