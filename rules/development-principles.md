@@ -42,4 +42,9 @@
 - Ensure code fails gracefully with meaningful error messages
 - Validate inputs and handle unexpected conditions
 
+## **Shell**
+
+- Jon's terminal has the GNU tools first on the `PATH`; scripts and non-interactive shells get the macOS ones
+- Shared scripts don't rely on GNU-only options, or call the GNU tool by its full path
+
 These standards apply to all development work unless explicitly overridden by project-specific guidelines in a repository's own rules file.
