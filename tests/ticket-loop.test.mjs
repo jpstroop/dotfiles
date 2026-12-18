@@ -424,3 +424,10 @@ test("meta comes first and is a pure literal", () => {
   equal(new Function(`return ${literal}`)().name, "ticket-loop");
   doesNotMatch(literal, /`|\.\.\./);
 });
+
+test("8: meta says when a ticket's base names a feature branch", () => {
+  const literal = SOURCE.slice(SOURCE.indexOf("{"), SOURCE.indexOf("\n}\n") + 2);
+  const { description } = new Function(`return ${literal}`)();
+  match(description, /a ticket's base names the feature branch its pull request goes into \(main when left out\)/i);
+  match(description, /when a ticket needs several pull requests and the steps between them would leave main half done/);
+});
