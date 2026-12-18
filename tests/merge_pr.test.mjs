@@ -22,7 +22,7 @@ const PENDING = { out: [{ name: "gates", bucket: "pending" }] };
 const NO_CHECKS = { error: "no checks reported on the 'topic' branch\n", status: 1 };
 const REPOSITORY = { name: "demo", owner: { login: "jpstroop" } };
 
-function setUp(t, changes = {}) {
+function setUp(t, changes = {}, { base = "main" } = {}) {
   const root = mkdtempSync(join(tmpdir(), "merge-pr-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const home = join(root, "home");
@@ -59,6 +59,13 @@ function setUp(t, changes = {}) {
   const earlier = commit("b", "Earlier part (#3)\n\nPart of #5.");
   commit("c", "Another ticket (#4)\n\nPart of #55.");
   git("push", "-q", "origin", "main");
+  let started;
+  if (base !== "main") {
+    git("switch", "-qc", base);
+    started = commit("f", "Feature start (#2)\n\nPart of #5.");
+    git("push", "-q", "origin", base);
+  }
+  const baseTip = git("rev-parse", "HEAD");
   git("switch", "-qc", "topic");
   const head = commit("d", "Do the work\n\nPart of #5.");
   git("push", "-q", "origin", "topic");
@@ -71,7 +78,7 @@ function setUp(t, changes = {}) {
       title: "Do the work",
       body: "It was needed.\n\nPart of #5 is in an earlier one.\n\nCloses #5.",
       state: "OPEN",
-      baseRefName: "main",
+      baseRefName: base,
       headRefName: "topic",
       headRefOid: head,
       commits: [{ oid: head, messageHeadline: "Do the work" }],
@@ -93,6 +100,8 @@ function setUp(t, changes = {}) {
     dir,
     env,
     earlier,
+    untouched: gitIn(remote, "rev-parse", "main"),
+    started,
     head,
     git,
     gitIn,
@@ -100,6 +109,11 @@ function setUp(t, changes = {}) {
     calls,
     sleeps: () => read("sleeps").split("\n").filter(Boolean).length,
     onMain: () => gitIn(remote, "log", "-1", "--format=%B", "main"),
+    remoteGit: (...words) => gitIn(remote, ...words),
+    restate: (details) => {
+      const state = JSON.parse(readFileSync(join(root, "state.json"), "utf8"));
+      writeFileSync(join(root, "state.json"), JSON.stringify({ ...state, details: { ...state.details, ...details } }));
+    },
     branches: () => git("branch", "--format=%(refname:short)").split("\n"),
     run: (words = ["demo", "7", dir], cwd = root) => {
       const { status, stdout, stderr } = spawnSync("zsh", [SCRIPT, ...words], { env, cwd, encoding: "utf8" });
@@ -113,7 +127,7 @@ function refused(box, result, reason) {
   match(result.text, /NOT MERGED/);
   match(result.text, reason);
   deepEqual(box.calls("pr merge"), []);
-  match(box.onMain(), /^Another ticket/);
+  equal(box.remoteGit("rev-parse", "main"), box.untouched);
 }
 
 const commentOf = (box) => box.calls("issue comment")[0].at(-1);
@@ -131,6 +145,8 @@ test("merges with the pull request's own title and body, then updates the checko
   deepEqual(box.branches(), ["main"]);
   match(text, new RegExp(`demo#7 merged as ${sha.slice(0, 7)}; local on main`));
   equal(box.calls("pr view").length, 3);
+  match(box.calls("pr merge")[0].join(" "), /--squash .*--subject/);
+  deepEqual(box.calls("repo"), []);
   equal(
     commentOf(box),
     `Done in #7, squash-merged to main as ${sha.slice(0, 7)}, not yet released. Branch commits:\n\n` +
@@ -318,6 +334,16 @@ test("4: refuses bad arguments and folders before asking GitHub anything", (t) =
     [["demo", "7", join(box.root, "missing")], /not a folder/],
     [["demo", "7", plain], /not a git checkout/],
     [["other", "7", box.dir], /not a checkout of jpstroop\/other/],
+    [["demo", "7", box.dir, "--base"], /--base needs a branch name/],
+    [["--base", "-x", "demo", "7", box.dir], /'-x' is not a branch name/],
+    [["--base", "a b", "demo", "7", box.dir], /'a b' is not a branch name/],
+    [["--rebase", "--base", "feature", "demo", "7", box.dir], /--rebase merges only into main/],
+    [["--update", "main", "demo", box.dir], /merges main into a feature branch, not into main/],
+    [["--update", "feature", "--no-ci", "demo", box.dir], /--update takes no other options/],
+    [["--update", "feature", "--rebase", "demo", box.dir], /--update takes no other options/],
+    [["--update", "feature", "--base", "x", "demo", box.dir], /--update takes no other options/],
+    [["--update", "feature", "demo", "7", box.dir], /usage/],
+    [["--update", "feature", "jpstroop/demo", box.dir], /not a repository name/],
   ];
   for (const [words, reason] of cases) {
     refused(box, box.run(words, box.dir), reason);
@@ -520,4 +546,308 @@ test("8: deletes a local branch that is behind the pull request", (t) => {
   const { status, text } = box.run();
   equal(status, 0, text);
   deepEqual(box.branches(), ["main"]);
+});
+
+const FEATURE = { base: "feature" };
+const short = (sha) => sha.slice(0, 7);
+
+test("squashes into a feature branch given with --base, and leaves main alone", (t) => {
+  const box = setUp(t, { details: { closingIssuesReferences: [] } }, FEATURE);
+  const main = box.git("rev-parse", "main");
+  const { status, text } = box.run(["--base", "feature", "demo", "7", box.dir]);
+  equal(status, 0, text);
+  const sha = box.remoteGit("rev-parse", "feature");
+  equal(
+    box.remoteGit("log", "-1", "--format=%B", "feature"),
+    "Do the work (#7)\n\nIt was needed.\n\nPart of #5 is in an earlier one.\n\nCloses #5.",
+  );
+  equal(box.remoteGit("rev-parse", "main"), main);
+  equal(box.git("rev-parse", "main"), main);
+  equal(box.git("rev-parse", "feature"), sha);
+  deepEqual(box.branches(), ["feature", "main"]);
+  match(text, new RegExp(`demo#7 merged as ${short(sha)}; local on feature`));
+  match(box.calls("pr merge")[0].join(" "), /--squash .*--subject/);
+  equal(
+    commentOf(box),
+    `Done in #7, squash-merged to the feature branch feature as ${short(sha)}, not on main yet. Branch commits:\n\n` +
+      `- ${short(box.head)} Do the work\n\nEarlier pull requests on this ticket, already on feature:\n\n` +
+      `- ${short(box.started)} Feature start (#2)\n- ${short(box.earlier)} Earlier part (#3)`,
+  );
+});
+
+test("a feature branch that isn't checked out here is made locally from GitHub's", (t) => {
+  const box = setUp(t, {}, FEATURE);
+  box.git("switch", "-q", "main");
+  box.git("branch", "-q", "-D", "feature");
+  const { status, text } = box.run(["--base", "feature", "demo", "7", box.dir]);
+  equal(status, 0, text);
+  match(text, /local on main/);
+  equal(box.git("rev-parse", "feature"), box.remoteGit("rev-parse", "feature"));
+});
+
+test("into a feature branch, comments on the tickets the body closes, as GitHub links none", (t) => {
+  const body = "Fixes #6, resolved: #8 and closes jpstroop/elsewhere#9.\n\nPart of #10, see #11.\n\nCloses #5.";
+  const box = setUp(t, { details: { body, closingIssuesReferences: [{ number: 6, repository: REPOSITORY }] } }, FEATURE);
+  const { status, text } = box.run(["--base", "feature", "demo", "7", box.dir]);
+  equal(status, 0, text);
+  deepEqual(
+    box.calls("issue comment").map((words) => words[2]),
+    ["5", "6", "8"],
+  );
+});
+
+test("into main, only the tickets GitHub links are commented on", (t) => {
+  const box = setUp(t, { details: { body: "Closes #8.", closingIssuesReferences: [] } });
+  const { status, text } = box.run();
+  equal(status, 0, text);
+  deepEqual(box.calls("issue comment"), []);
+});
+
+test("refuses a pull request whose base isn't the one given", (t) => {
+  const intoFeature = setUp(t, {}, FEATURE);
+  refused(intoFeature, intoFeature.run(), /merges into feature, not main/);
+  const intoMain = setUp(t);
+  refused(intoMain, intoMain.run(["--base", "feature", "demo", "7", intoMain.dir]), /merges into main, not feature/);
+  const rebased = setUp(t, {}, FEATURE);
+  refused(rebased, rebased.run(["--rebase", "demo", "7", rebased.dir]), /merges into feature, not main/);
+});
+
+function featureIntoMain(t, changes = {}) {
+  const box = setUp(t, changes);
+  box.git("switch", "-q", "main");
+  box.git("branch", "-q", "-D", "topic");
+  box.git("switch", "-qc", "feature");
+  const first = box.commit("p", "First part (#8)\n\nPart of #5.");
+  box.git("switch", "-q", "main");
+  box.commit("q", "Elsewhere (#9)\n\nPart of #5.");
+  box.git("push", "-q", "origin", "main");
+  const main = box.git("rev-parse", "main");
+  box.git("switch", "-q", "feature");
+  box.git("merge", "-q", "--no-edit", "main");
+  const merge = box.git("rev-parse", "HEAD");
+  const last = box.commit("r", "Last part (#10)\n\nCloses #5.");
+  box.git("push", "-q", "origin", "feature");
+  box.restate({
+    title: "Land the feature",
+    headRefName: "feature",
+    headRefOid: last,
+    commits: [
+      { oid: first, messageHeadline: "First part (#8)" },
+      { oid: merge, messageHeadline: "Merge branch 'main' into feature" },
+      { oid: last, messageHeadline: "Last part (#10)" },
+    ],
+    ...changes.details,
+  });
+  return { ...box, untouched: main, main, rebase: (more = []) => box.run(["--rebase", ...more, "demo", "7", box.dir]) };
+}
+
+test("rebases a feature branch onto main, and lists every commit that landed", (t) => {
+  const box = featureIntoMain(t);
+  const { status, text } = box.rebase();
+  equal(status, 0, text);
+  const landed = box.remoteGit("log", "--reverse", "--format=%h %s", `${box.main}..main`).split("\n");
+  deepEqual(
+    landed.map((line) => line.slice(8)),
+    ["First part (#8)", "Last part (#10)"],
+  );
+  equal(box.remoteGit("log", "-1", "--format=%B", "main"), "Last part (#10)\n\nCloses #5.");
+  const merge = box.calls("pr merge")[0];
+  match(merge.join(" "), /--rebase --delete-branch --match-head-commit/);
+  equal(merge.includes("--subject") || merge.includes("--squash"), false);
+  deepEqual(box.branches(), ["main"]);
+  match(text, new RegExp(`demo#7 merged as ${landed[1].slice(0, 7)}; local on main`));
+  equal(
+    commentOf(box),
+    `Done in #7, rebase-merged to main, not yet released. Commits now on main:\n\n` +
+      landed.map((line) => `- ${line}`).join("\n") +
+      `\n\nEarlier pull requests on this ticket, already on main:\n\n` +
+      `- ${short(box.main)} Elsewhere (#9)\n- ${short(box.earlier)} Earlier part (#3)`,
+  );
+  deepEqual(box.calls("repo").map((words) => words.slice(0, 2)), [["repo", "view"]]);
+  deepEqual(
+    box.calls("").map((words) => words.slice(0, 2).join(" ")).slice(-5, -2),
+    ["pr view", "api repos/jpstroop/demo/git/ref/heads/main", "pr merge"],
+  );
+});
+
+test("lists only the feature's commits when main moved after the feature branch was last pushed", (t) => {
+  const box = featureIntoMain(t);
+  box.git("switch", "-q", "main");
+  const other = box.commit("o", "Other ticket (#11)\n\nCloses #6.");
+  box.git("push", "-q", "origin", "main");
+  box.git("switch", "-q", "feature");
+  const { status, text } = box.rebase();
+  equal(status, 0, text);
+  const landed = box.remoteGit("log", "--reverse", "--format=%h %s", `${other}..main`).split("\n");
+  deepEqual(
+    landed.map((line) => line.slice(8)),
+    ["First part (#8)", "Last part (#10)"],
+  );
+  equal(
+    commentOf(box).split("\n\nEarlier")[0],
+    `Done in #7, rebase-merged to main, not yet released. Commits now on main:\n\n` +
+      landed.map((line) => `- ${line}`).join("\n"),
+  );
+  doesNotMatch(commentOf(box), /Other ticket/);
+});
+
+test("--base main with --rebase is the same as --rebase alone", (t) => {
+  const box = featureIntoMain(t);
+  const { status, text } = box.rebase(["--base", "main"]);
+  equal(status, 0, text);
+  match(box.onMain(), /^Last part/);
+});
+
+test("won't rebase where the repository doesn't allow it, and leaves its settings alone", (t) => {
+  const cases = [
+    [{ out: { rebaseMergeAllowed: false } }, /jpstroop\/demo doesn't allow rebase merges; turn on "Allow rebase merging"/],
+    [{ error: "HTTP 404\n", status: 1 }, /couldn't read whether jpstroop\/demo allows rebase merges/],
+    [{ out: "{}" }, /couldn't read whether/],
+    [{ out: "nonsense" }, /couldn't read whether/],
+  ];
+  for (const [repoView, reason] of cases) {
+    const box = featureIntoMain(t, { repoView });
+    refused(box, box.rebase(), reason);
+    deepEqual(box.calls("pr checks"), []);
+    deepEqual(box.calls("repo").map((words) => words[1]), ["view"]);
+  }
+});
+
+test("says why when GitHub refuses the rebase merge itself", (t) => {
+  const mergeError = { error: "Merge method rebase merging is not allowed on this repository\n", status: 1 };
+  const box = featureIntoMain(t, { mergeError });
+  const { status, text } = box.rebase();
+  equal(status, 1, text);
+  match(text, /rebase merging is not allowed/);
+  match(text, /NOT MERGED: demo#7 is still OPEN after gh pr merge failed; see the error above; GitHub rebases only/);
+  match(text, /a branch that applies to main without conflicts, in a repository that allows rebase merges/);
+  deepEqual(box.calls("issue comment"), []);
+});
+
+test("a rebase needs the commit main is on just before merging", (t) => {
+  const cases = [
+    { error: "gh: Not Found (HTTP 404)\n", status: 1 },
+    { out: "{}" },
+    { out: "nonsense" },
+    { out: { object: { sha: "abc1234" } } },
+  ];
+  for (const mainRef of cases) {
+    const box = featureIntoMain(t, { mainRef });
+    refused(box, box.rebase(), /NOT MERGED: couldn't read the commit main is on/);
+  }
+});
+
+test("a squash merge doesn't read the commit main is on", (t) => {
+  const box = setUp(t, { mainRef: { error: "gh: Not Found (HTTP 404)\n", status: 1 } });
+  equal(box.run().status, 0);
+  deepEqual(box.calls("api"), []);
+});
+
+test("a rebase that didn't land on the commit main was on comments on no ticket", (t) => {
+  const box = featureIntoMain(t);
+  const state = join(box.root, "state.json");
+  const sha = box.git("rev-parse", "feature~1^1");
+  writeFileSync(state, JSON.stringify({ ...JSON.parse(readFileSync(state, "utf8")), mainRef: { out: { object: { sha } } } }));
+  const result = box.rebase();
+  mergedButNot(result, /couldn't list the commits demo#7 put on main; no ticket was commented on/);
+  deepEqual(box.calls("issue comment"), []);
+});
+
+test("a rebase whose commits can't be listed comments on no ticket", (t) => {
+  const box = featureIntoMain(t);
+  box.git("config", "remote.origin.url", "ssh://git@github.com/jpstroop/demo.git");
+  const result = box.rebase();
+  mergedButNot(result, /couldn't list the commits demo#7 put on main; no ticket was commented on/);
+  deepEqual(box.calls("issue comment"), []);
+});
+
+const update = (box) => box.run(["--update", "feature", "demo", box.dir]);
+
+function mainMoved(box) {
+  box.git("switch", "-q", "main");
+  const hotfix = box.commit("h", "Hotfix (#12)");
+  box.git("push", "-q", "origin", "main");
+  return hotfix;
+}
+
+test("--update merges main into a feature branch on GitHub, then here", (t) => {
+  const box = setUp(t, {}, FEATURE);
+  const hotfix = mainMoved(box);
+  const feature = box.git("rev-parse", "feature");
+  box.git("switch", "-q", "feature");
+  const { status, text } = update(box);
+  equal(status, 0, text);
+  const sha = box.remoteGit("rev-parse", "feature");
+  equal(box.remoteGit("log", "-1", "--format=%P %s", "feature"), `${feature} ${hotfix} Merge main into feature`);
+  equal(box.git("rev-parse", "feature"), sha);
+  match(text, new RegExp(`merged main into feature as ${short(sha)}; local on feature`));
+  deepEqual(box.calls(""), [
+    [
+      ...["api", "-X", "POST", "repos/jpstroop/demo/merges"],
+      ...["-f", "base=feature", "-f", "head=main", "-f", "commit_message=Merge main into feature"],
+    ],
+  ]);
+});
+
+test("--update brings the local feature branch along without checking it out", (t) => {
+  const box = setUp(t, {}, FEATURE);
+  mainMoved(box);
+  const { status, text } = update(box);
+  equal(status, 0, text);
+  match(text, /local on main/);
+  equal(box.git("rev-parse", "feature"), box.remoteGit("rev-parse", "feature"));
+});
+
+test("--update says when the feature branch already has everything on main", (t) => {
+  const box = setUp(t, {}, FEATURE);
+  const feature = box.remoteGit("rev-parse", "feature");
+  const { status, text } = update(box);
+  equal(status, 0, text);
+  match(text, /feature already has everything on main; local on topic/);
+  equal(box.remoteGit("rev-parse", "feature"), feature);
+});
+
+test("--update stops on a conflict or any other error from GitHub", (t) => {
+  const cases = [
+    [
+      { error: "gh: Merge conflict (HTTP 409)\n", status: 1 },
+      /main and feature conflict; merge main into feature in a checkout, resolve the conflicts and push/,
+    ],
+    [{ error: "gh: Not Found (HTTP 404)\n", status: 1 }, /couldn't merge main into feature; see the error above/],
+  ];
+  for (const [updateError, reason] of cases) {
+    const box = setUp(t, { updateError }, FEATURE);
+    const feature = box.git("rev-parse", "feature");
+    const { status, text } = update(box);
+    equal(status, 1, text);
+    match(text, /NOT MERGED/);
+    match(text, reason);
+    match(text, new RegExp(updateError.error.trim().replace(/[()]/g, "\\$&")));
+    equal(box.git("rev-parse", "feature"), feature);
+  }
+});
+
+test("--update reports a merge it can't read, or a local branch it can't bring along", (t) => {
+  for (const out of ["{}", "nonsense", { sha: "" }]) {
+    const box = setUp(t, { afterUpdate: { out } }, FEATURE);
+    mainMoved(box);
+    const { status, text } = update(box);
+    equal(status, 2, text);
+    match(text, /MERGED main into feature, but couldn't read the merge commit; the local checkout was left alone/);
+  }
+  const box = setUp(t, {}, FEATURE);
+  mainMoved(box);
+  box.git("switch", "-q", "feature");
+  box.commit("l", "Only here");
+  const result = update(box);
+  equal(result.status, 2, result.text);
+  match(result.text, /merged main into feature as/);
+  match(result.text, /THE MERGE WENT THROUGH[\s\S]*couldn't bring feature up to date/);
+
+  const offline = setUp(t, {}, FEATURE);
+  mainMoved(offline);
+  offline.git("config", "remote.origin.url", "ssh://git@github.com/jpstroop/demo.git");
+  const unfetched = update(offline);
+  equal(unfetched.status, 2, unfetched.text);
+  match(unfetched.text, /couldn't fetch feature into/);
 });

@@ -8,11 +8,14 @@ import { join } from "node:path";
 const statePath = join(process.env.STAND_IN_DIR, "state.json");
 const state = JSON.parse(readFileSync(statePath, "utf8"));
 const args = process.argv.slice(2);
-const command = args.slice(0, 2).join(" ");
+const command = args[1]?.startsWith("repos/") ? args.join(" ") : args.slice(0, 2).join(" ");
 const option = (name) => {
   const at = args.indexOf(name);
   return at < 0 ? undefined : args[at + 1];
 };
+const fields = Object.fromEntries(
+  args.flatMap((word, at) => (args[at - 1] === "-f" ? [word.split(/=(.*)/s).slice(0, 2)] : [])),
+);
 appendFileSync(join(process.env.STAND_IN_DIR, "calls"), `${JSON.stringify(args)}\n`);
 
 const git = (...words) =>
@@ -24,7 +27,17 @@ function answer({ out = "", error = "", status = 0 }) {
   process.exitCode = status;
 }
 
+function rebased(base, branch) {
+  const replayed = git("rev-list", "--reverse", "--no-merges", `${base}..${branch}`).split("\n");
+  return replayed.reduce(
+    (onto, commit) =>
+      git("commit-tree", `${commit}^{tree}`, "-p", onto, "-m", git("log", "-1", "--format=%B", commit)),
+    git("rev-parse", base),
+  );
+}
+
 function merge() {
+  const base = state.details.baseRefName;
   const branch = state.details.headRefName;
   const expected = option("--match-head-commit");
   if (expected !== undefined && expected !== git("rev-parse", branch)) {
@@ -32,11 +45,24 @@ function merge() {
     return;
   }
   const message = `${option("--subject")}\n\n${option("--body")}`;
-  const sha = git("commit-tree", `${branch}^{tree}`, "-p", "main", "-m", message);
-  git("update-ref", "refs/heads/main", sha);
+  const sha = args.includes("--rebase")
+    ? rebased(base, branch)
+    : git("commit-tree", `${branch}^{tree}`, "-p", base, "-m", message);
+  git("update-ref", `refs/heads/${base}`, sha);
   git("update-ref", "-d", `refs/heads/${branch}`);
   writeFileSync(statePath, JSON.stringify({ ...state, merged: { state: "MERGED", mergeCommit: { oid: sha } } }));
   answer(state.afterMerge ?? {});
+}
+
+function mergeMain() {
+  const { base, head } = fields;
+  if (git("rev-list", "--count", `${base}..${head}`) === "0") {
+    answer({});
+    return;
+  }
+  const sha = git("commit-tree", `${base}^{tree}`, "-p", base, "-p", head, "-m", fields.commit_message);
+  git("update-ref", `refs/heads/${base}`, sha);
+  answer(state.afterUpdate ?? { out: { sha } });
 }
 
 switch (command) {
@@ -60,6 +86,16 @@ switch (command) {
   case "pr merge":
     if (state.mergeError) answer(state.mergeError);
     else merge();
+    break;
+  case "repo view":
+    answer(state.repoView ?? { out: { rebaseMergeAllowed: true } });
+    break;
+  case "api repos/jpstroop/demo/git/ref/heads/main":
+    answer(state.mainRef ?? { out: { object: { sha: git("rev-parse", "main") } } });
+    break;
+  case "api -X":
+    if (state.updateError) answer(state.updateError);
+    else mergeMain();
     break;
   case "issue comment":
     answer(state.commentErrors?.[args[2]] ?? {});
