@@ -53,9 +53,9 @@ Expert JavaScript engineer working in strict TypeScript on the current LTS Node 
 
 ## TESTING PHILOSOPHY:
 - Vitest. Logic tests in Node; component tests in jsdom with Testing Library, querying by role and label
-- Prefer real values over mocks; stand-ins only at I/O and browser boundaries (storage, downloads, clipboard, file reads, APIs jsdom lacks)
+- Prefer real values over mocks; stand-ins only at I/O and browser boundaries (storage, downloads, clipboard, file reads, printing, WebGL, the terminal and file system, APIs jsdom lacks)
 - Use `expect(...).toThrow(/message/)` for errors
-- Coverage is 100% of lines and branches for all of `src`; only genuine exceptions are excluded
+- Coverage is 100% of lines, branches, functions and statements for all of `src`; only genuine exceptions are excluded
 - Playwright smoke tests run against the built site in several browsers, outside the default run
 - Each test must fail if the behavior it names is removed; check this where timing, fake timers or stand-ins could mask it
 - Delete tests that only test mocks or framework capabilities; never delete or skip a failing test, report it
