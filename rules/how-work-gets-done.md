@@ -1,11 +1,11 @@
 # **How Work Gets Done**
 
-These rules hold in every repository, for every change, however small. A repository's own rules file adds its own facts; it never loosens these. If one seems to, follow these and fix that file.
+These rules hold in every repository, for every change. A repository's own rules file adds its own facts; it never loosens these. If one seems to, follow these and fix that file.
 
 **Starting**
 
 - Work starts when Jon says so. Filing a ticket is not a go-ahead
-- Every change has a ticket and a branch. Jon's go-ahead on a ticket covers its branch, commits, pull request and, once approved and green, its merge
+- Every change has a ticket and goes on a branch; only a trivial fix, such as a typo, goes straight to main. Jon's go-ahead on a ticket covers its branch, commits, pull request and, once approved and green, its merge
 - Releases, version tags, rewriting history, and anything else people outside the repository would notice each need his word. Rewriting history also needs a backup first
 - Before asking Jon something, check the history, tickets and config for a decision he already made
 - No features beyond what Jon asks for
