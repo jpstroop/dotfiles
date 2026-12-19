@@ -25,23 +25,24 @@ update.sh              # Sync packages/tool versions after pulling new dotfile c
 macos.sh               # System customizations (called by install.sh and update.sh)
 iterm2/
   jstroop.json         # iTerm2 profile (symlinked to ~/Library/.../DynamicProfiles/)
-agents/                # Claude Code subagents (each file symlinked into ~/.claude/agents/, writable)
+agents/                # Claude Code subagents (~/.claude/agents links to this folder, writable)
   code-reviewer.md
   documentation-writer.md
   javascript-engineer.md
   python-engineer.md
-workflows/             # Claude Code user workflows (each file symlinked into ~/.claude/workflows/, writable)
+workflows/             # Claude Code user workflows (~/.claude/workflows links to this folder, writable)
   ticket-loop.js       # Engineer and documentation writer write, code-reviewer approves, one PR per ticket,
                        # into main or the feature branch named by the ticket's base
   merge_pr.sh          # Helper the lead runs after approval: zsh merge_pr.sh [--no-ci] [--base <branch> | --rebase] <repo> <pr> <dir>
                        # or, to merge main into a feature branch: zsh merge_pr.sh --update <feature-branch> <repo> <dir>
-rules/                 # Claude Code rules for every project (each file symlinked into ~/.claude/rules/, writable)
+rules/                 # Claude Code rules for every project (~/.claude/rules links to this folder, writable)
   code-quality.md
   commits-and-tickets.md
   development-principles.md
   how-work-gets-done.md
   public-text.md
-tests/                 # Tests for workflows/; not linked or deployed
+tests/                 # Tests for workflows/, install.sh and update.sh; not linked or deployed
+  link_claude_dir.test.mjs
   merge_pr.test.mjs
   ticket-loop.test.mjs
   stand-ins/           # gh and sleep commands the merge script's tests run instead of the real ones
@@ -88,7 +89,7 @@ import.sh              # Import an encrypted bundle from export.sh
 6. Symlink `.gitignore_global`, `.gitconfig`, and `.ssh/config`
 7. Symlink `.ssh/config.d/github` and public keys
 8. Symlink iTerm2 Dynamic Profile to `~/Library/Application Support/iTerm2/DynamicProfiles/`
-9. Symlink Claude Code agents, workflows and rules into `~/.claude/agents/`, `~/.claude/workflows/` and `~/.claude/rules/` (left writable)
+9. Symlink `~/.claude/agents`, `~/.claude/workflows` and `~/.claude/rules` to the repo's `agents/`, `workflows/` and `rules/` (left writable). A folder already there that holds only links into the repo is replaced. Anything else is moved aside with a warning, to `~/.claude/agents.bak` for example, or `.bak.1`, `.bak.2` and so on if that is taken. A link to somewhere else is replaced with a warning that names its old target
 10. Apply macOS customizations via [`macos.sh`](macos.sh)
 11. Make deployed dotfiles read-only to prevent accidental edits (except the Claude Code agents, workflows and rules, which stay writable so edits through `~/.claude/...` land in `~/dotfiles`)
 
@@ -141,7 +142,7 @@ After pulling new commits, run [`update.sh`](update.sh) to sync everything:
 
 - `brew bundle` — installs any packages added to the Brewfile
 - SSH public key symlinks — picks up any new `.pub` files added to the repo
-- Claude Code agent, workflow and rule symlinks — links any new file in `agents/`, `workflows/` or `rules/` into the folder of the same name in `~/.claude/`, and removes links left behind when a file there is renamed or deleted. These stay writable, so edits made through the links land in the repo
+- Claude Code agent, workflow and rule symlinks — makes sure `~/.claude/agents`, `~/.claude/workflows` and `~/.claude/rules` link to the repo, the same way `install.sh` does (step 9 above). New, renamed and deleted files show up through these links without a rerun. They stay writable, so edits made through them land in the repo
 - `asdf install` — installs any tool versions added to `~/.tool-versions` (always run from `$HOME`, so a project-local `.tool-versions` in the current directory is never used)
 
 ```sh
@@ -216,7 +217,7 @@ edits are less likely. The exception is `agents/`, `workflows/` and `rules/`: th
 writable, so edits made through `~/.claude/agents/`, `~/.claude/workflows/` or
 `~/.claude/rules/` land in `~/dotfiles`; commit those from there.
 
-Run the tests for `workflows/` from the repo root (Node 22.7 or later, no dependencies):
+Run the tests for `workflows/`, `install.sh` and `update.sh` from the repo root (Node 22.7 or later, no dependencies):
 
 ```sh
 node --test
