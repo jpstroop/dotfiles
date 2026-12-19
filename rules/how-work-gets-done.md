@@ -23,9 +23,9 @@ These rules hold in every repository, for every change. A repository's own rules
 - Run tickets through the `ticket-loop` workflow, so Jon can watch it. Where it can't run, use the same agents in the same order by hand
 - The reviewer is the final authority on quality, and on whether documentation is accurate. The documentation writer has the final say on its tone and style
 - Findings go back to their author, who fixes each one or rebuts it with evidence, until the reviewer returns `APPROVE`. After three rounds without approval, stop and bring the open findings to Jon
-- Only approved work with green CI is merged, by the lead, with `~/dotfiles/workflows/merge_pr.sh`. The one exception is a trivial fix, which goes straight to main. Squash merges only: the pull request's title and body become the commit on main. The one exception is a feature branch, below
+- Only approved work with green CI is merged, by the lead, with `~/dotfiles/workflows/merge_pr.sh`; a trivial fix goes straight to main instead. Squash merges only: the pull request's title and body become the commit on main. The one exception is a feature branch, below
 - Keep a running log of each pull request's rounds, so Jon can follow the engineer and reviewer, and relay the agents' questions
-- Only approved work comes back to Jon, with a line on what the review found and fixed
+- Only approved work comes back to Jon, with a line on what the review found and fixed. The one exception is a trivial fix, above
 - About 600 changed source lines per pull request at most; split a bigger ticket first
 - When a ticket needs several pull requests and the steps between them would leave main half done, make a feature branch for it. Each pull request goes into the feature branch by squash merge. Merge main into the feature branch now and then to keep it current. When the feature is done, it goes into main by rebase merge, so each squashed commit lands on main in order. Where the steps each leave main working, the pull requests go straight into main
 
