@@ -70,6 +70,10 @@ secrets
 # Personal
 .claude/
 CLAUDE.md
+CLAUDE.local.md
+.mcp.json
 PROJECT.md
 NOTES.md
 TODO.md
+SPEC.md
+NAMING.md
