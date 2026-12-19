@@ -3,6 +3,7 @@
 #        merge_pr.sh --update <feature-branch> <github-repo> <local-dir>
 # A pull request is squash-merged into main, or into the feature branch given with --base.
 # --rebase merges a feature branch's pull request into main by rebase, one commit per squashed pull request.
+# --no-ci merges a pull request that has no checks without waiting for any to appear; checks it has must still pass.
 # --update merges main into a feature branch on GitHub to keep it current.
 # exit status: 0 done, 1 not merged or not confirmed, 2 merged but a later step failed,
 #   3 already merged before this run, which changed nothing
@@ -184,7 +185,7 @@ while true; do
     refuse "couldn't read the checks on $repo#$n"
   fi
   case $verdict in
-    none) (( ++unregistered < register_polls )) || break ;;
+    none) (( ! no_ci && ++unregistered < register_polls )) || break ;;
     pending) (( ++unfinished < finish_polls )) || break ;;
     *) break ;;
   esac
