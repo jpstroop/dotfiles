@@ -7,28 +7,36 @@ info() { printf ' \033[35m***\033[0m %s\n' "$1"; }
 warn() { printf ' \033[33m!!!\033[0m %s\n' "$1"; }
 ok()   { printf ' \033[32m ✓ \033[0m %s\n' "$1"; }
 
-# Symlink every file in $DOTFILES_DIR/<kind>/ into ~/.claude/<kind>/, backing up regular files
-# and removing links into $DOTFILES_DIR/<kind>/ whose file was renamed or deleted
-link_claude_files() {
-    local kind=$1 src target
-    mkdir -p "$HOME/.claude/$kind"
-    shopt -s nullglob
-    for target in "$HOME/.claude/$kind"/*; do
-        if [[ -L "$target" && ! -e "$target" && "$(readlink "$target")" == "$DOTFILES_DIR/$kind/"* ]]; then
-            rm "$target"
-            warn "Removed stale link $kind/$(basename "$target")"
+# Symlink ~/.claude/<kind> to $DOTFILES_DIR/<kind>, replacing a folder that holds only links into
+# $DOTFILES_DIR/<kind>/ and backing up anything else found there
+link_claude_dir() {
+    local kind=$1
+    local src="$DOTFILES_DIR/$kind" target="$HOME/.claude/$kind" stray="" backup n=1
+    if [[ -L "$target" ]]; then
+        [[ "$(readlink "$target")" == "$src" ]] && return 0
+        warn "Replaced ~/.claude/$kind, which linked to $(readlink "$target")"
+        rm "$target"
+    elif [[ -e "$target" ]]; then
+        if [[ -d "$target" ]]; then
+            stray=$(find "$target" -mindepth 1 -maxdepth 1 \
+                \( ! -type l -o ! -lname "$src/*" \) -print -quit)
+        else
+            stray=$target
         fi
-    done
-    for src in "$DOTFILES_DIR/$kind"/*; do
-        [[ -f "$src" && ! -L "$src" ]] || continue
-        target="$HOME/.claude/$kind/$(basename "$src")"
-        if [[ -f "$target" && ! -L "$target" ]]; then
-            mv "$target" "$target.bak"
-            warn "Existing $kind/$(basename "$src") backed up to $target.bak"
+        if [[ -z "$stray" ]]; then
+            rm -r "$target"
+        else
+            backup="$target.bak"
+            while [[ -e "$backup" || -L "$backup" ]]; do
+                backup="$target.bak.$n"
+                n=$((n + 1))
+            done
+            mv "$target" "$backup"
+            warn "Existing ~/.claude/$kind backed up to $backup"
         fi
-        ln -sfn "$src" "$target"
-    done
-    shopt -u nullglob
+    fi
+    mkdir -p "$HOME/.claude"
+    ln -s "$src" "$target"
 }
 
 # Verify we're running from the right place
@@ -192,9 +200,9 @@ ok 'iTerm2 profile symlinked'
 
 # 17. Symlink Claude Code agents, workflows and rules (left writable, unlike the dotfiles in step 19)
 info 'Symlinking Claude Code agents, workflows and rules...'
-link_claude_files agents
-link_claude_files workflows
-link_claude_files rules
+link_claude_dir agents
+link_claude_dir workflows
+link_claude_dir rules
 ok 'Claude Code agents, workflows and rules symlinked'
 
 # 18. Apply macOS customizations
