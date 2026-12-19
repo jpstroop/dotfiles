@@ -189,16 +189,31 @@ test("1: refuses a pull request with no checks, after a bounded wait", (t) => {
   }
 });
 
-test("1: merges without checks when given --no-ci, and says so", (t) => {
-  const box = setUp(t, { checks: [NO_CHECKS] });
-  const { status, text } = box.run(["demo", "7", box.dir, "--no-ci"]);
-  equal(status, 0, text);
-  match(text, /no checks; merging without CI because of --no-ci/);
+test("1: merges without checks right away when given --no-ci, and says so", (t) => {
+  for (const none of [NO_CHECKS, { out: [] }]) {
+    const box = setUp(t, { checks: [none, PASSED] });
+    const { status, text } = box.run(["demo", "7", box.dir, "--no-ci"]);
+    equal(status, 0, text);
+    match(text, /no checks; merging without CI because of --no-ci/);
+    equal(box.calls("pr checks").length, 1);
+    equal(box.sleeps(), 0);
+  }
 });
 
 test("1: --no-ci doesn't excuse a failing check", (t) => {
-  const box = setUp(t, { checks: [NO_CHECKS, { out: [{ name: "gates", bucket: "fail" }] }] });
-  refused(box, box.run(["--no-ci", "demo", "7", box.dir]), /CI failed/);
+  const FAILED = { out: [{ name: "gates", bucket: "fail" }] };
+  for (const checks of [[FAILED], [PENDING, PENDING, FAILED]]) {
+    const box = setUp(t, { checks });
+    refused(box, box.run(["--no-ci", "demo", "7", box.dir]), /CI failed/);
+  }
+});
+
+test("1: --no-ci still waits for checks it finds to finish", (t) => {
+  const box = setUp(t, { checks: [PENDING, PENDING, PASSED] });
+  const { status, text } = box.run(["--no-ci", "demo", "7", box.dir]);
+  equal(status, 0, text);
+  doesNotMatch(text, /merging without CI/);
+  equal(box.sleeps(), 2);
 });
 
 test("1: waits for slow checks to register and finish", (t) => {
