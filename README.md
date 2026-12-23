@@ -33,6 +33,7 @@ agents/                # Claude Code subagents (~/.claude/agents links to this f
 workflows/             # Claude Code user workflows (~/.claude/workflows links to this folder, writable)
   ticket-loop.js       # Engineer and documentation writer write, code-reviewer approves, one PR per ticket,
                        # into main or the feature branch named by the ticket's base
+                       # (see "Ticket loop" below for how it chooses the engineer)
   merge_pr.sh          # Helper the lead runs after approval: zsh merge_pr.sh [--no-ci] [--base <branch> | --rebase] <repo> <pr> <dir>
                        # or, to merge main into a feature branch: zsh merge_pr.sh --update <feature-branch> <repo> <dir>
 rules/                 # Claude Code rules for every project (~/.claude/rules links to this folder, writable)
@@ -159,6 +160,29 @@ Overrides the robbyrussell theme to show the full path relative to `$HOME`
 
 Overrides Oh My Zsh's `ls` alias to use GNU-compatible flags (`--color=auto`)
 and show hidden files (`-a`).
+
+### Ticket loop
+
+[`ticket-loop.js`](workflows/ticket-loop.js) starts with a step, Choose, that picks the engineer and the command it checks its work with before each commit. It goes by what the ticket touches, the repo's own files and the `*-engineer.md` profiles in `~/.claude/agents`. The command is the repo's single full-check script, such as `npm run gates` or `pdm run gates`, or, without one, what its CI or README runs. It never includes slower suites that run separately, such as browser or integration tests, even when CI runs them. There is no default: if the ticket needs two languages' engineers, no profile fits or no check is found, the run stops before any code is written and says why.
+
+To choose them yourself, set `engineer` and `gates` in the arguments, on a repo for all its tickets or on a ticket to override the repo's:
+
+```js
+{
+  repos: [{
+    repo: 'my-project',
+    dir: '/path/to/my-project',
+    engineer: 'python-engineer',
+    gates: 'pdm run gates',
+    tickets: [{ number: 25 }],
+  }],
+  scratch: '/path/to/scratch',
+}
+```
+
+With both set, Choose is skipped. With one, it settles the other. Each result returns `engineer` and `gates`; pass them back with `pr`, `branch` and `history` to go on with the same pull request.
+
+A `docsOnly` ticket skips Choose unless its review has findings on code. Its writer runs `gates` if set, otherwise the project's own full check if it has one.
 
 ## System customizations
 
