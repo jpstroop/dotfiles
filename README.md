@@ -163,7 +163,7 @@ and show hidden files (`-a`).
 
 ### Ticket loop
 
-[`ticket-loop.js`](workflows/ticket-loop.js) starts with a step, Choose, that picks the engineer and the command it checks its work with, such as `npm run gates` or `pdm run gates`. It goes by what the ticket touches, the repo's own files and the `*-engineer.md` profiles in `~/.claude/agents`. There is no default: if the ticket needs two languages' engineers, no profile fits or no check is found, the run stops before any code is written and says why.
+[`ticket-loop.js`](workflows/ticket-loop.js) starts with a step, Choose, that picks the engineer and the command it checks its work with before each commit. It goes by what the ticket touches, the repo's own files and the `*-engineer.md` profiles in `~/.claude/agents`. The command is the repo's single full-check script, such as `npm run gates` or `pdm run gates`, or, without one, what its CI or README runs. It never includes slower suites that run separately, such as browser or integration tests, even when CI runs them. There is no default: if the ticket needs two languages' engineers, no profile fits or no check is found, the run stops before any code is written and says why.
 
 To choose them yourself, set `engineer` and `gates` in the arguments, on a repo for all its tickets or on a ticket to override the repo's:
 
