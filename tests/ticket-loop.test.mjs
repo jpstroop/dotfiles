@@ -371,6 +371,24 @@ test("18: the run stops before anything is written when Choose can't tell", asyn
   }
 });
 
+test("18: anything else in the choice leaves the run's own state alone", async () => {
+  const clean = await run(choosing({}), [picked(PYTHON), OPENED, APPROVED]);
+  const extra = {
+    pr: 99,
+    branch: "other",
+    split: [{ title: "Half", scope: "Some" }],
+    history: [{ round: 4, findings: [finding()], rebuttals: [] }],
+    rounds: [{ round: 4, rebuttals: [] }],
+    questions: ["Whose?"],
+    r: { repo: "elsewhere", dir: "/elsewhere" },
+    t: { number: 6 },
+  };
+  const { result, calls, labels } = await run(choosing({}), [{ ...picked(PYTHON), ...extra }, OPENED, APPROVED]);
+  deepEqual(labels, ["Choose demo#5", "Write demo#5", "Review demo#7 r1"]);
+  deepEqual(promptsOf({ calls }), promptsOf(clean));
+  deepEqual(result, clean.result);
+});
+
 test("18: with one of engineer and gates given, Choose settles only the other", async () => {
   const other = { engineer: "go-engineer", gates: "make check" };
   for (const place of [(given) => choosing(given), (given) => choosing({}, given)]) {

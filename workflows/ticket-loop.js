@@ -329,9 +329,9 @@ Return the engineer, the command and one line on why.`,
 // Settles whichever of the engineer and gates wasn't given, or stops the run.
 async function settle(run, findings = []) {
   if (run.engineer && run.gates) return
-  const { settled, ...answered } = await choose(run, findings)
-  const choice = { ...answered, engineer: run.engineer ?? answered.engineer, gates: run.gates ?? answered.gates }
-  if (!settled && isText(choice.reason)) throw new Error(`the engineer and its check can't be settled: ${choice.reason.replace(/\.$/, '')}`)
+  const { settled, engineer, gates, reason } = await choose(run, findings)
+  const choice = { engineer: run.engineer ?? engineer, gates: run.gates ?? gates, reason }
+  if (!settled && isText(reason)) throw new Error(`the engineer and its check can't be settled: ${reason.replace(/\.$/, '')}`)
   const missing = ['engineer', 'gates', 'reason'].filter((name) => !isText(choice[name]))
   if (missing.length) throw new Error(`the choice of engineer came back without ${missing.join(' or ')}`)
   Object.assign(run, choice)
