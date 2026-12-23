@@ -111,7 +111,7 @@ const CHOICE_SCHEMA = {
   properties: {
     settled: { type: 'boolean', description: 'False when any of it can\'t be told' },
     engineer: { type: 'string', description: 'The name of the engineer profile, such as python-engineer; leave out when it can\'t be told' },
-    gates: { type: 'string', description: 'The command alone, as typed in a shell; leave out when none is found' },
+    gates: { type: 'string', description: 'The command alone, as typed in a shell: the single full-check script with nothing added, or without one what CI or the README runs, but never the slower suites that run separately; leave out when none is found' },
     reason: { type: 'string', description: 'One line on why, or on what can\'t be told' },
   },
   required: ['settled', 'reason'],
@@ -318,7 +318,7 @@ function choose({ r, t, engineer, gates }, findings) {
 
 - Read the ticket and its comments with gh, the repository's own files (package.json, pyproject.toml, CI, README) and the installed engineer profiles, the *-engineer.md files in ~/.claude/agents.
 - The engineer is the profile that fits what the ticket touches, not only what the repository holds.
-- The command is the repository's own full check for that work, such as npm run gates or pdm run gates, or what its CI or README runs when it has no single one.
+- The command is the repository's own full check for that work, and runs before every commit. When the repository has a single script for its full check, such as npm run gates or pdm run gates, the command is exactly that script, with nothing added. Only without such a script does the command come from what its CI or README runs. Never add slower suites that run separately, such as browser or integration tests, even when CI or the repository's rules run them too.
 - Don't guess or fall back to a default. When the ticket needs two languages' engineers, no profile fits or no check can be found, return settled as false and say which.${given.map((text) => `\n\n${text}`).join('')}${decided(t)}
 
 Return the engineer, the command and one line on why.`,

@@ -343,6 +343,15 @@ test("18: Choose picks the engineer and gates from the ticket, and changes nothi
   }
 });
 
+test("18: Choose takes a single full-check script as it is, and leaves out the slower suites", async () => {
+  const { calls } = await run(choosing({}), [picked(JAVASCRIPT), OPENED, APPROVED]);
+  const [{ prompt, schema }] = calls;
+  match(prompt, /has a single script for its full check, such as npm run gates or pdm run gates, the command is exactly that script, with nothing added\./);
+  match(prompt, /Only without such a script does the command come from what its CI or README runs\./);
+  match(prompt, /Never add slower suites that run separately, such as browser or integration tests, even when CI or the repository's rules run them too\./);
+  match(schema.properties.gates.description, /the single full-check script with nothing added[\s\S]*never the slower suites that run separately/);
+});
+
 test("18: Choose hears the notes and the owner's rulings", async () => {
   const args = choosing({}, { notes: "Only the Python half.", decisions: "Keep the old name." });
   const { calls } = await run(args, [picked(PYTHON), OPENED, APPROVED]);
